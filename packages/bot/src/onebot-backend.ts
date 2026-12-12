@@ -173,6 +173,7 @@ import {
   SendProfileLike,
   SetDiyOnlineStatus,
   SetFriendCategory,
+  ClearFriendRemark,
   SetFriendRemark,
   SetGroupAdmin,
   SetGroupEssence,
@@ -1500,6 +1501,10 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
       setFriendRemark: async (userId, remark) => {
         const uid = options.resolveUidUin?.uidByUin(String(userId));
         if (!uid) throw new Error(`改备注需要对方 uid（${userId} 未观测到）`);
+        if (remark === '') {
+          await ClearFriendRemark.invoke(nt, sessionId, { uid });
+          return;
+        }
         await SetFriendRemark.invoke(nt, sessionId, { uid, remark });
       },
       getUnidirectionalFriends: () =>

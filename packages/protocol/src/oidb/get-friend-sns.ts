@@ -209,8 +209,11 @@ export namespace GetFriendSnsPage {
           const property = responseObject(rawProperty, '好友属性');
           if (property.code !== 103) continue;
           if (remark !== undefined) throw new Error('好友备注属性重复');
-          if (!(property.value instanceof Uint8Array)) throw new Error('好友备注缺少值');
-          remark = new TextDecoder('utf-8', { fatal: true }).decode(property.value);
+          if (property.value !== undefined && !(property.value instanceof Uint8Array))
+            throw new Error('好友备注缺少值');
+          remark = new TextDecoder('utf-8', { fatal: true }).decode(
+            property.value ?? new Uint8Array(),
+          );
         }
       }
       return {

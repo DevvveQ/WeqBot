@@ -11,6 +11,10 @@ const CHANGE = message([
   { name: 'target', tag: 1, type: TARGET },
   { name: 'remark', tag: 2, type: 'string' },
 ]);
+const ERROR = message([
+  { name: 'code', tag: 2, type: 'int32' },
+  { name: 'message', tag: 3, type: 'string' },
+]);
 
 export interface SetFriendRemarkParams {
   uid: string;
@@ -26,14 +30,7 @@ export namespace SetFriendRemark {
   ]);
   export const respSchema = message([
     { name: 'result', tag: 1, type: CHANGE },
-    {
-      name: 'error',
-      tag: 3,
-      type: message([
-        { name: 'code', tag: 2, type: 'int32' },
-        { name: 'message', tag: 3, type: 'string' },
-      ]),
-    },
+    { name: 'error', tag: 3, type: ERROR },
   ]);
   export function serialize(p: SetFriendRemarkParams): Record<string, unknown> {
     if (!p.remark) throw new Error('清除好友备注请使用独立清除命令');
@@ -66,11 +63,18 @@ export namespace ClearFriendRemark {
   export const command = 0x912f;
   export const subCommand = 0;
   export const reqSchema = message([{ name: 'target', tag: 1, type: TARGET }]);
-  export const respSchema = message([]);
+  export const respSchema = message([{ name: 'error', tag: 3, type: ERROR }]);
   export const serialize = (p: { uid: string }): Record<string, unknown> => ({
     target: { uid: requireUid(p.uid) },
   });
-  export const deserialize = (_body: Record<string, unknown>): void => {};
+  export function deserialize(body: Record<string, unknown>): void {
+    if (body.error !== undefined) {
+      const error = responseObject(body.error, '好友备注错误');
+      throw new Error(
+        `清除好友备注失败：${String(error.code ?? '未知')} ${String(error.message ?? '')}`,
+      );
+    }
+  }
   export const invoke = (nt: OidbNative, pid: number, p: { uid: string }): Promise<void> =>
     invokeOidb(nt, pid, ClearFriendRemark, p);
 }
