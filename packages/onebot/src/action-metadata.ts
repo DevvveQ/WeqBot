@@ -13,6 +13,20 @@
  * 兼容字段，文档页不应把它们标成非法。
  */
 
+import {
+  DEFAULT_COLLECTION_LIST_COUNT,
+  DEFAULT_FILESETS_LIMIT,
+  DEFAULT_GROUP_SYSTEM_MSG_COUNT,
+  DEFAULT_HISTORY_COUNT,
+  DEFAULT_QZONE_COMMENTS_NUM,
+  HARD_HISTORY_MAX_REQUESTS,
+  MAX_COLLECTION_LIST_COUNT,
+  MAX_FILESETS_LIMIT,
+  MAX_GROUP_SYSTEM_MSG_COUNT,
+  MAX_HISTORY_COUNT,
+  MAX_QZONE_COMMENTS_NUM,
+} from './limits';
+
 export type JsonSchema = Record<string, unknown>;
 
 export interface ActionMetadata {
@@ -179,8 +193,16 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
       {
         group_id: groupId(),
         message_id: int('分页锚点；0 表示最新', { default: 0 }),
-        count: int('拉取条数，服务端上限 200', { minimum: 0, maximum: 200, default: 20 }),
+        count: int(`拉取条数，上限 ${MAX_HISTORY_COUNT}`, {
+          minimum: 0,
+          maximum: MAX_HISTORY_COUNT,
+          default: DEFAULT_HISTORY_COUNT,
+        }),
         reverse_order: bool('是否按从旧到新返回', { default: true }),
+        max_requests: int(
+          `可选单次最大分包请求数（1-${HARD_HISTORY_MAX_REQUESTS}，缺省按 count 自动推导）`,
+          { minimum: 1, maximum: HARD_HISTORY_MAX_REQUESTS },
+        ),
       },
       ['group_id'],
     ),
@@ -191,8 +213,16 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
       {
         user_id: userId(),
         message_id: int('分页锚点；0 表示最新', { default: 0 }),
-        count: int('拉取条数，服务端上限 200', { minimum: 0, maximum: 200, default: 20 }),
+        count: int(`拉取条数，上限 ${MAX_HISTORY_COUNT}`, {
+          minimum: 0,
+          maximum: MAX_HISTORY_COUNT,
+          default: DEFAULT_HISTORY_COUNT,
+        }),
         reverse_order: bool('是否按从旧到新返回', { default: true }),
+        max_requests: int(
+          `可选单次最大分包请求数（1-${HARD_HISTORY_MAX_REQUESTS}，缺省按 count 自动推导）`,
+          { minimum: 1, maximum: HARD_HISTORY_MAX_REQUESTS },
+        ),
       },
       ['user_id'],
     ),
@@ -458,7 +488,11 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
     inputSchema: input({
       group_id: groupId('只看指定群；不传表示全部'),
       only_pending: bool('只返回待处理请求', { default: false }),
-      count: int('最多返回条数', { minimum: 1, maximum: 100, default: 50 }),
+      count: int('最多返回条数', {
+        minimum: 1,
+        maximum: MAX_GROUP_SYSTEM_MSG_COUNT,
+        default: DEFAULT_GROUP_SYSTEM_MSG_COUNT,
+      }),
     }),
   },
   set_group_search: {
@@ -911,7 +945,11 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
     description: '首屏省略 cursor。续页原样传回 next_cursor，is_end 为 true 时停止。',
     inputSchema: input({
       cursor: str('上一页返回的 Base64 游标', { minLength: 1, maxLength: 4096 }),
-      limit: int('每页条数', { minimum: 1, maximum: 100, default: 10 }),
+      limit: int('每页条数', {
+        minimum: 1,
+        maximum: MAX_FILESETS_LIMIT,
+        default: DEFAULT_FILESETS_LIMIT,
+      }),
     }),
   },
   get_share_link: {
@@ -1304,7 +1342,11 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
   get_collection_list: {
     inputSchema: input({
       category: int('收藏分类；0 表示全部', { minimum: 0, default: 0 }),
-      count: int('返回条数', { minimum: 1, maximum: 500, default: 50 }),
+      count: int('返回条数', {
+        minimum: 1,
+        maximum: MAX_COLLECTION_LIST_COUNT,
+        default: DEFAULT_COLLECTION_LIST_COUNT,
+      }),
     }),
   },
 
@@ -1325,7 +1367,11 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
         tid: str('说说 id'),
         target_uin: userId('目标 QQ 号；不传表示自己'),
         pos: int('评论分页起点', { minimum: 0, default: 0 }),
-        num: int('评论条数，1-100', { minimum: 1, maximum: 100, default: 20 }),
+        num: int(`评论条数，1-${MAX_QZONE_COMMENTS_NUM}`, {
+          minimum: 1,
+          maximum: MAX_QZONE_COMMENTS_NUM,
+          default: DEFAULT_QZONE_COMMENTS_NUM,
+        }),
       },
       ['tid'],
     ),

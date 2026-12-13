@@ -8,8 +8,8 @@
 import { WeqBotError } from '@weqbot/common';
 import { CONTROL_PROTOCOL_VERSION, type ControlEnvelope, type ControlFailure } from './protocol';
 
-/** 单行上限。推送帧本身就可能有几百 KB（合并转发），但 8 MiB 已经远高于正常值。 */
-export const MAX_CONTROL_LINE_BYTES = 8 * 1024 * 1024;
+/** 单行上限。大批量历史消息/合并转发等响应可能达数 MiB，16 MiB 防 OOM 同时避免误伤大载荷。 */
+export const MAX_CONTROL_LINE_BYTES = 16 * 1024 * 1024;
 
 const utf8 = new TextDecoder();
 const NEWLINE = 0x0a;

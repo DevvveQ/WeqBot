@@ -12,6 +12,8 @@
  * （NapCat 等实现同样如此），需要长期引用的场景请用 `message_id` + 自己存。
  */
 
+import { DEFAULT_MESSAGE_ID_CAPACITY } from './limits';
+
 export interface MessageIdEntry {
   /** wire 上的 `msg_id`（十进制字符串）。 */
   wireId: string;
@@ -21,7 +23,7 @@ export interface MessageIdEntry {
 }
 
 export interface MessageIdMapOptions {
-  /** 最多保留多少条，默认 4096。 */
+  /** 最多保留多少条，默认 DEFAULT_MESSAGE_ID_CAPACITY（32768）。 */
   capacity?: number;
 }
 
@@ -34,7 +36,7 @@ export class MessageIdMap {
   private readonly byWire = new Map<string, number>();
 
   constructor(options: MessageIdMapOptions = {}) {
-    this.capacity = options.capacity ?? 4096;
+    this.capacity = options.capacity ?? DEFAULT_MESSAGE_ID_CAPACITY;
   }
 
   /** 拿（或分配）一条消息的 OneBot id。 */

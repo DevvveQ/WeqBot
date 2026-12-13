@@ -13,6 +13,7 @@ import {
   ParamError,
   requiredString,
 } from '../action-registry';
+import { MAX_FILESETS_LIMIT } from '../limits';
 import type { FlashFileItem } from '../backend';
 import type { JsonObject } from '../types';
 
@@ -124,7 +125,8 @@ export const FLASH_TRANSFER_ACTIONS = [
       parse: (raw) => {
         const cursor = parsePageCursor(raw);
         const limit = optionalPositiveInt(raw, 'limit');
-        if (limit !== undefined && limit > 100) throw new ParamError('limit 不能超过 100');
+        if (limit !== undefined && limit > MAX_FILESETS_LIMIT)
+          throw new ParamError(`limit 不能超过 ${MAX_FILESETS_LIMIT}`);
         return { ...(cursor ? { cursor } : {}), ...(limit === undefined ? {} : { limit }) };
       },
       run: async (params, ctx) => {

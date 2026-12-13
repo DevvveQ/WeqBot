@@ -309,6 +309,8 @@ export interface MessageHistoryBackend {
     anchorSequence?: number;
     count: number;
     reverseOrder: boolean;
+    /** 单次历史拉取允许发出的最大分包请求数（缺省按 count 自动推导）。 */
+    maxRequests?: number;
   }): Promise<HistoryMessage[]>;
   getPrivateHistory(params: {
     userId: number;
@@ -316,6 +318,8 @@ export interface MessageHistoryBackend {
     anchorSequence?: number;
     count: number;
     reverseOrder: boolean;
+    /** 单次历史拉取允许发出的最大分包请求数（缺省按 count 自动推导）。 */
+    maxRequests?: number;
   }): Promise<HistoryMessage[]>;
 }
 

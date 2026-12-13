@@ -18,6 +18,7 @@ import {
   type ActionDefinition,
 } from '../action-registry';
 import type { GroupMemberInvitePolicy, OneBotBackend } from '../backend';
+import { DEFAULT_GROUP_SYSTEM_MSG_COUNT, MAX_GROUP_SYSTEM_MSG_COUNT } from '../limits';
 import { decodeInlineMedia, isInlineMediaSource } from '../segments';
 import type { JsonObject } from '../types';
 
@@ -616,8 +617,9 @@ const getGroupSystemMsg = defineAction(
         raw.group_id === undefined || raw.group_id === null
           ? undefined
           : requiredPositiveInt(raw, 'group_id');
-      const count = optionalNonNegativeInt(raw, 'count') ?? 50;
-      if (count < 1 || count > 100) throw new ParamError('count 必须在 1-100 之间');
+      const count = optionalNonNegativeInt(raw, 'count') ?? DEFAULT_GROUP_SYSTEM_MSG_COUNT;
+      if (count < 1 || count > MAX_GROUP_SYSTEM_MSG_COUNT)
+        throw new ParamError(`count 必须在 1-${MAX_GROUP_SYSTEM_MSG_COUNT} 之间`);
       return {
         groupId,
         onlyPending: optionalBool(raw, 'only_pending', false),

@@ -344,7 +344,7 @@ test('群头像文件路径透传；系统消息原样返回', async () => {
 
   const badCount = await registry.call(
     'get_group_system_msg',
-    { count: 101 },
+    { count: 2001 },
     makeContext(backend),
   );
   assert.equal(badCount.retcode, 1400);

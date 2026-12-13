@@ -437,7 +437,7 @@ export function createControlHost(options: ControlHostOptions): ControlHost {
       offset < 0 ||
       !Number.isInteger(limit) ||
       limit < 1 ||
-      limit > 200
+      limit > 2_000
     )
       throw new Error('OneBot 能力分页参数无效。');
     const keyword = query?.trim().toLowerCase();
@@ -488,8 +488,12 @@ export function createControlHost(options: ControlHostOptions): ControlHost {
     const value = await adapter.call(input.name, params as Parameters<typeof adapter.call>[1]);
     if (bot?.sessionId !== sessionId || onlineOneBot() !== adapter)
       throw new Error('OneBot 会话在操作期间已变化，请先核对操作结果。');
-    if (Buffer.byteLength(JSON.stringify(value ?? null)) > 128 * 1024)
-      throw new Error('OneBot 返回过大。查询请缩小范围，写入请先核对操作结果。');
+    // 仅保留低于控制通道 MAX_CONTROL_LINE_BYTES（16 MiB）的物理防 OOM 帧上限；
+    // 常规大载荷的裁剪/落盘统一交由上层 WeQ MCP 响应预算中间件处理，不再因 128 KiB 抛错。
+    if (Buffer.byteLength(JSON.stringify(value ?? null)) > 12 * 1024 * 1024)
+      throw new Error(
+        'OneBot 单次返回超过 12 MiB 控制通道物理上限。查询请缩小范围，写入请先核对操作结果。',
+      );
     return value;
   }
 

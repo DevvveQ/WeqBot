@@ -10,6 +10,7 @@
  * `message_id` 的分配在 `MessageIdMap` 里，这里只按 id 存元数据。
  */
 
+import { DEFAULT_MESSAGE_STORE_CAPACITY } from './limits';
 import type { MessageMeta } from './types';
 
 export interface StoredMessage {
@@ -23,7 +24,7 @@ export interface StoredMessage {
 export class MessageStore {
   private readonly entries = new Map<number, StoredMessage>();
 
-  constructor(private readonly capacity = 4096) {}
+  constructor(private readonly capacity = DEFAULT_MESSAGE_STORE_CAPACITY) {}
 
   put(messageId: number, entry: Omit<StoredMessage, 'at'>): void {
     this.entries.delete(messageId);

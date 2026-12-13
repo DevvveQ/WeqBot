@@ -17,6 +17,7 @@ import {
   requiredPositiveInt,
   requiredString,
 } from '../action-registry';
+import { DEFAULT_QZONE_COMMENTS_NUM, MAX_QZONE_COMMENTS_NUM } from '../limits';
 import type { JsonObject } from '../types';
 
 function optionalTarget(raw: JsonObject): number | undefined {
@@ -75,8 +76,9 @@ const readActions = [
       parse: (raw) => {
         const tid = requiredString(raw, 'tid').trim();
         if (!tid) throw new ParamError('tid 不能为空');
-        const num = optionalPositiveInt(raw, 'num') ?? 20;
-        if (num > 100) throw new ParamError('num 必须在 1-100 之间');
+        const num = optionalPositiveInt(raw, 'num') ?? DEFAULT_QZONE_COMMENTS_NUM;
+        if (num > MAX_QZONE_COMMENTS_NUM)
+          throw new ParamError(`num 必须在 1-${MAX_QZONE_COMMENTS_NUM} 之间`);
         return {
           tid,
           targetUin: optionalTarget(raw),

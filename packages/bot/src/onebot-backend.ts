@@ -26,7 +26,16 @@ import type {
   SendResult,
   SystemFaceInfo,
 } from '@weqbot/onebot';
-import { elementsToSegments, NotImplementedError, segmentsToElements } from '@weqbot/onebot';
+import {
+  DEFAULT_HISTORY_COUNT,
+  elementsToSegments,
+  GROUP_REQUEST_MAX_PAGES,
+  HISTORY_CHUNK_SEQ,
+  historyMaxRequestsForCount,
+  MAX_HISTORY_COUNT,
+  NotImplementedError,
+  segmentsToElements,
+} from '@weqbot/onebot';
 import type { ProtocolClient } from '@weqbot/protocol';
 import {
   AddCustomFace,
@@ -314,9 +323,7 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
   // 有上限的请求数、请求之间留 300ms。服务端历史是现拉现转，不落盘。
 
   const selfId = Number(selfUin);
-  const HISTORY_MAX_COUNT = 200;
-  const HISTORY_CHUNK_SEQ = 30;
-  const HISTORY_MAX_REQUESTS = 12;
+  const HISTORY_MAX_COUNT = MAX_HISTORY_COUNT;
   const HISTORY_GAP_MS = 300;
   const UINT32_MAX = 0xffffffff;
 
@@ -330,7 +337,7 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
   }
 
   function historyLimit(count: number): number {
-    const value = Math.trunc(count) || 20;
+    const value = Math.trunc(count) || DEFAULT_HISTORY_COUNT;
     return Math.min(Math.max(1, value), HISTORY_MAX_COUNT);
   }
 
@@ -361,7 +368,6 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
   }
 
   const GROUP_REQUESTS_PER_PAGE = 50;
-  const GROUP_REQUEST_MAX_PAGES = 10;
 
   async function fetchGroupRequestInbox(filtered: boolean): Promise<GroupRequest[]> {
     const out: GroupRequest[] = [];
@@ -552,15 +558,17 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
     anchorSequence?: number;
     count: number;
     reverseOrder: boolean;
+    maxRequests?: number;
   }): Promise<RawMessageBody[]> {
     const want = historyLimit(params.count);
+    const maxRequests = historyMaxRequestsForCount(want, params.maxRequests);
     const collected = new Map<number, RawMessageBody>();
     const sequenceOf = (raw: RawMessageBody) => raw.contentHead?.sequence ?? 0;
     const anchor = params.anchorSequence ?? (await latestGroupSequence(params.groupId));
 
     if (params.reverseOrder) {
       let curEnd = anchor;
-      for (let i = 0; i < HISTORY_MAX_REQUESTS && collected.size < want && curEnd >= 1; i++) {
+      for (let i = 0; i < maxRequests && collected.size < want && curEnd >= 1; i++) {
         const start = Math.max(1, curEnd - HISTORY_CHUNK_SEQ + 1);
         const page = await historyGate(() =>
           fetchGroupHistoryRaw(nt, sessionId, {
@@ -592,11 +600,7 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
     }
 
     let curStart = anchor;
-    for (
-      let i = 0;
-      i < HISTORY_MAX_REQUESTS && collected.size < want && curStart <= UINT32_MAX;
-      i++
-    ) {
+    for (let i = 0; i < maxRequests && collected.size < want && curStart <= UINT32_MAX; i++) {
       const end = Math.min(UINT32_MAX, curStart + HISTORY_CHUNK_SEQ - 1);
       const page = await historyGate(() =>
         fetchGroupHistoryRaw(nt, sessionId, {
@@ -631,8 +635,10 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
     anchorSequence?: number;
     count: number;
     reverseOrder: boolean;
+    maxRequests?: number;
   }): Promise<RawMessageBody[]> {
     const want = historyLimit(params.count);
+    const maxRequests = historyMaxRequestsForCount(want, params.maxRequests);
     const collected = new Map<number, RawMessageBody>();
     // 私聊窗口按服务端 NT 序号，不是会话内序号（SnowLuma 同款）。
     const sequenceOf = (raw: RawMessageBody) => raw.contentHead?.ntMsgSeq ?? 0;
@@ -641,7 +647,7 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
 
     if (params.reverseOrder) {
       let curEnd = anchor;
-      for (let i = 0; i < HISTORY_MAX_REQUESTS && collected.size < want && curEnd >= 1; i++) {
+      for (let i = 0; i < maxRequests && collected.size < want && curEnd >= 1; i++) {
         const start = Math.max(1, curEnd - HISTORY_CHUNK_SEQ + 1);
         const page = await historyGate(() =>
           fetchC2cHistoryRaw(nt, sessionId, {
@@ -673,11 +679,7 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
     }
 
     let curStart = anchor;
-    for (
-      let i = 0;
-      i < HISTORY_MAX_REQUESTS && collected.size < want && curStart <= UINT32_MAX;
-      i++
-    ) {
+    for (let i = 0; i < maxRequests && collected.size < want && curStart <= UINT32_MAX; i++) {
       const end = Math.min(UINT32_MAX, curStart + HISTORY_CHUNK_SEQ - 1);
       const page = await historyGate(() =>
         fetchC2cHistoryRaw(nt, sessionId, {

@@ -1,6 +1,7 @@
 /** QQ 收藏（只读）。 */
 
 import { defineAction, ParamError } from '../action-registry';
+import { DEFAULT_COLLECTION_LIST_COUNT, MAX_COLLECTION_LIST_COUNT } from '../limits';
 import type { JsonObject } from '../types';
 
 function optionalNonNegativeInt(raw: JsonObject, key: string): number | undefined {
@@ -25,8 +26,9 @@ export const COLLECTION_ACTIONS = [
       summary: '获取收藏列表',
       parse: (raw) => {
         const category = optionalNonNegativeInt(raw, 'category') ?? 0;
-        const count = optionalNonNegativeInt(raw, 'count') ?? 50;
-        if (count < 1 || count > 500) throw new ParamError('count 必须在 1..500 之间');
+        const count = optionalNonNegativeInt(raw, 'count') ?? DEFAULT_COLLECTION_LIST_COUNT;
+        if (count < 1 || count > MAX_COLLECTION_LIST_COUNT)
+          throw new ParamError(`count 必须在 1..${MAX_COLLECTION_LIST_COUNT} 之间`);
         return { category, count };
       },
       run: async ({ category, count }, ctx) => ctx.backend.collection!.list(category, count),

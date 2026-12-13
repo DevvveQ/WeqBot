@@ -267,7 +267,13 @@ export interface ControlMethods {
     result: ControlOneBotActionDetail | null;
   };
   'onebot.mcpCall': {
-    params: { allowWrites: boolean; name: string; arguments: Record<string, unknown> };
+    params: {
+      allowWrites: boolean;
+      name: string;
+      arguments: Record<string, unknown>;
+      /** 可选超时提示（毫秒），由宿主与控制链路协同传递。 */
+      timeoutMs?: number;
+    };
     result: unknown;
   };
   /** 借用 QQ 会话时接收宿主观察的新消息，复用 OneBot 网络及消息缓存。 */

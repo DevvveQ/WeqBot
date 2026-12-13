@@ -384,15 +384,21 @@
               },
               "count": {
                 "type": "integer",
-                "description": "拉取条数，服务端上限 200",
+                "description": "拉取条数，上限 5000",
                 "minimum": 0,
-                "maximum": 200,
+                "maximum": 5000,
                 "default": 20
               },
               "reverse_order": {
                 "type": "boolean",
                 "description": "是否按从旧到新返回",
                 "default": true
+              },
+              "max_requests": {
+                "type": "integer",
+                "description": "可选单次最大分包请求数（1-500，缺省按 count 自动推导）",
+                "minimum": 1,
+                "maximum": 500
               }
             },
             "required": [
@@ -404,7 +410,8 @@
             "group_id",
             "message_id",
             "count",
-            "reverse_order"
+            "reverse_order",
+            "max_requests"
           ],
           "required": [
             "group_id"
@@ -435,15 +442,21 @@
               },
               "count": {
                 "type": "integer",
-                "description": "拉取条数，服务端上限 200",
+                "description": "拉取条数，上限 5000",
                 "minimum": 0,
-                "maximum": 200,
+                "maximum": 5000,
                 "default": 20
               },
               "reverse_order": {
                 "type": "boolean",
                 "description": "是否按从旧到新返回",
                 "default": true
+              },
+              "max_requests": {
+                "type": "integer",
+                "description": "可选单次最大分包请求数（1-500，缺省按 count 自动推导）",
+                "minimum": 1,
+                "maximum": 500
               }
             },
             "required": [
@@ -455,7 +468,8 @@
             "user_id",
             "message_id",
             "count",
-            "reverse_order"
+            "reverse_order",
+            "max_requests"
           ],
           "required": [
             "user_id"
@@ -2225,7 +2239,7 @@
                 "type": "integer",
                 "description": "最多返回条数",
                 "minimum": 1,
-                "maximum": 100,
+                "maximum": 2000,
                 "default": 50
               }
             },
@@ -4828,7 +4842,7 @@
                 "type": "integer",
                 "description": "每页条数",
                 "minimum": 1,
-                "maximum": 100,
+                "maximum": 1000,
                 "default": 10
               }
             },
@@ -7030,7 +7044,7 @@
                 "type": "integer",
                 "description": "返回条数",
                 "minimum": 1,
-                "maximum": 500,
+                "maximum": 5000,
                 "default": 50
               }
             },
@@ -7584,9 +7598,9 @@
               },
               "num": {
                 "type": "integer",
-                "description": "评论条数，1-100",
+                "description": "评论条数，1-1000",
                 "minimum": 1,
-                "maximum": 100,
+                "maximum": 1000,
                 "default": 20
               }
             },

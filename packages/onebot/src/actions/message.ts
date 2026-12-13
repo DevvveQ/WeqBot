@@ -279,10 +279,12 @@ export const getVersionInfo: ActionDefinition<
 // **不传 `message_id` 时只能用本进程观测到的最后一条消息做锚点**；一条都没见过
 // 就明确报错，不返回伪造的空历史。
 
-/** `count` 上限与 SnowLuma 一致（HISTORY_MAX_COUNT）。 */
-const HISTORY_MAX_COUNT = 200;
-/** 合并转发嵌套深度上限（协议 `FORWARD_MAX_DEPTH`）。 */
-const FORWARD_MAX_DEPTH = 8;
+import {
+  DEFAULT_HISTORY_COUNT,
+  FORWARD_MAX_DEPTH,
+  HARD_HISTORY_MAX_REQUESTS,
+  MAX_HISTORY_COUNT,
+} from '../limits';
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -300,11 +302,25 @@ function historyMessageId(raw: JsonObject): number {
 
 function historyCount(raw: JsonObject): number {
   const value = raw.count;
-  if (value === undefined || value === null || value === '') return 20;
+  if (value === undefined || value === null || value === '') return DEFAULT_HISTORY_COUNT;
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new ParamError('count 必须是 >= 0 的整数');
   }
-  return Math.min(value, HISTORY_MAX_COUNT);
+  return Math.min(value, MAX_HISTORY_COUNT);
+}
+
+function historyMaxRequests(raw: JsonObject): number | undefined {
+  const value = raw.max_requests;
+  if (value === undefined || value === null || value === '') return undefined;
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > HARD_HISTORY_MAX_REQUESTS
+  ) {
+    throw new ParamError(`max_requests 必须是 1..${HARD_HISTORY_MAX_REQUESTS} 的整数`);
+  }
+  return value;
 }
 
 /**
@@ -517,8 +533,9 @@ const getGroupMsgHistory = defineAction(
       messageId: historyMessageId(raw),
       count: historyCount(raw),
       reverseOrder: optionalBool(raw, 'reverse_order', true),
+      maxRequests: historyMaxRequests(raw),
     }),
-    run: async ({ groupId, messageId, count, reverseOrder }, ctx) => {
+    run: async ({ groupId, messageId, count, reverseOrder, maxRequests }, ctx) => {
       const anchor = resolveHistoryAnchor(ctx, {
         isGroup: true,
         targetId: groupId,
@@ -531,6 +548,7 @@ const getGroupMsgHistory = defineAction(
         count,
         // 无锚点时 SnowLuma 固定按「锚点及更旧」拉，这里保持一致。
         reverseOrder: messageId === 0 ? true : reverseOrder,
+        ...(maxRequests !== undefined ? { maxRequests } : {}),
       });
       return { messages: items.map((item) => historyEvent(ctx, item, true, groupId)) };
     },
@@ -547,8 +565,9 @@ const getFriendMsgHistory = defineAction(
       messageId: historyMessageId(raw),
       count: historyCount(raw),
       reverseOrder: optionalBool(raw, 'reverse_order', true),
+      maxRequests: historyMaxRequests(raw),
     }),
-    run: async ({ userId, messageId, count, reverseOrder }, ctx) => {
+    run: async ({ userId, messageId, count, reverseOrder, maxRequests }, ctx) => {
       const anchor = resolveHistoryAnchor(ctx, {
         isGroup: false,
         targetId: userId,
@@ -560,6 +579,7 @@ const getFriendMsgHistory = defineAction(
         ...(typeof anchor === 'number' ? { anchorSequence: anchor } : {}),
         count,
         reverseOrder: messageId === 0 ? true : reverseOrder,
+        ...(maxRequests !== undefined ? { maxRequests } : {}),
       });
       return { messages: items.map((item) => historyEvent(ctx, item, false, userId)) };
     },

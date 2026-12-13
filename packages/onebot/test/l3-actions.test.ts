@@ -60,7 +60,7 @@ test('get_collection_list 透传 category / count，默认 0 / 50', async () => 
     { category: 7, count: 20 },
   ]);
 
-  const invalid = await registry.call('get_collection_list', { count: 501 }, context);
+  const invalid = await registry.call('get_collection_list', { count: 5001 }, context);
   assert.equal(invalid.retcode, 1400);
 });
 

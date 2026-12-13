@@ -57,8 +57,10 @@ function mapPage(groupId: number, page: GroupFilePageResult) {
   };
 }
 
-/** 一页一页拉到 `isEnd`；上限 50 页，防止服务端异常时不返回。 */
-const MAX_PAGES = 50;
+import { GROUP_FILE_MAX_PAGES } from '../limits';
+
+/** 一页一页拉到 `isEnd`；上限 GROUP_FILE_MAX_PAGES 页，防止服务端异常时不返回。 */
+const MAX_PAGES = GROUP_FILE_MAX_PAGES;
 const PAGE_SIZE = 100;
 
 async function listDirectory(

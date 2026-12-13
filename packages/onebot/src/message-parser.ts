@@ -12,9 +12,8 @@
  */
 
 import { parseCQString } from './cq';
+import { MAX_SEGMENTS } from './limits';
 import type { Segment } from './segments';
-
-const MAX_SEGMENTS = 256;
 
 function isSegment(value: unknown): value is { type: string; data?: Record<string, unknown> } {
   return (

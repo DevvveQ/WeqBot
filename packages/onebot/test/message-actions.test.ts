@@ -489,3 +489,38 @@ test('send_custom_face 解析收藏表情 URL 并发送图片段', async () => {
   );
   assert.equal(both.retcode, 1400);
 });
+
+test('get_group_msg_history 支持大 count 与 max_requests 透传，且自动推导请求预算', async () => {
+  const { historyMaxRequestsForCount } = await import('../src/limits');
+  assert.equal(historyMaxRequestsForCount(20), 12);
+  assert.ok(historyMaxRequestsForCount(600) >= 44);
+  assert.equal(historyMaxRequestsForCount(50, 25), 25);
+
+  const captured: Array<{ count: number; maxRequests?: number }> = [];
+  const backend = makeBackend({
+    history: {
+      getGroupHistory: async (params) => {
+        captured.push({ count: params.count, maxRequests: params.maxRequests });
+        return [];
+      },
+      getPrivateHistory: async () => [],
+    },
+  });
+  const registry = new ActionRegistry();
+  registerActions(registry, backend);
+
+  const res = await registry.call(
+    'get_group_msg_history',
+    { group_id: 20001, count: 600, max_requests: 60 },
+    makeContext(backend),
+  );
+  assert.equal(res.status, 'ok');
+  assert.deepEqual(captured, [{ count: 600, maxRequests: 60 }]);
+
+  const badReq = await registry.call(
+    'get_group_msg_history',
+    { group_id: 20001, max_requests: 9999 },
+    makeContext(backend),
+  );
+  assert.equal(badReq.retcode, 1400);
+});

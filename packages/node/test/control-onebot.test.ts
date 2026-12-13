@@ -420,28 +420,36 @@ test('OneBot MCP 只列出已注册且获准的能力，纯文本不解析 CQ �
       ...fakeBot(undefined),
       onebot: {
         port: undefined,
-        actions: () => ['get_group_info', 'send_msg', 'send_qzone_msg', '_send_group_notice', 'bot_exit'],
+        actions: () => [
+          'get_group_info',
+          'send_msg',
+          'send_qzone_msg',
+          '_send_group_notice',
+          'bot_exit',
+        ],
         skipped: () => [],
         networks: () => [],
         observeMessage: async () => false,
         start: async () => {},
         stop: async () => {},
         describe: () =>
-          ['get_group_info', 'send_msg', 'send_qzone_msg', '_send_group_notice', 'bot_exit'].map((name) => ({
-            name,
-            summary: name,
-            group: 'fixture',
-            description: name,
-            inputSchema: {
-              type: 'object',
-              properties:
-                name === 'send_qzone_msg'
-                  ? { content: { type: 'string' }, images: { type: 'array' } }
-                  : name === '_send_group_notice'
-                    ? { content: { type: 'string' }, image: { type: 'string' } }
-                    : {},
-            },
-          })),
+          ['get_group_info', 'send_msg', 'send_qzone_msg', '_send_group_notice', 'bot_exit'].map(
+            (name) => ({
+              name,
+              summary: name,
+              group: 'fixture',
+              description: name,
+              inputSchema: {
+                type: 'object',
+                properties:
+                  name === 'send_qzone_msg'
+                    ? { content: { type: 'string' }, images: { type: 'array' } }
+                    : name === '_send_group_notice'
+                      ? { content: { type: 'string' }, image: { type: 'string' } }
+                      : {},
+              },
+            }),
+          ),
         call: async (name: string, args: unknown) => {
           calls.push({ name, args });
           return { status: 'ok', retcode: 0, data: {} };
@@ -521,7 +529,7 @@ test('OneBot MCP 只列出已注册且获准的能力，纯文本不解析 CQ �
   assert.deepEqual(calls, [
     { name: 'send_msg', args: { group_id: 1, message: '[CQ:image]', auto_escape: true } },
   ]);
-  const all = await call(host, 'onebot.mcpList', { allowWrites: true, offset: 0, limit: 200 });
+  const all = await call(host, 'onebot.mcpList', { allowWrites: true, offset: 0, limit: 500 });
   assert.equal(all.ok, true);
   assert.equal(
     (
@@ -543,4 +551,56 @@ test('OneBot MCP 只列出已注册且获准的能力，纯文本不解析 CQ �
     ).ok,
     true,
   );
+});
+
+test('onebot.mcpCall 放行超过 128 KiB 的常规大响应，交由上层 MCP 响应预算处理', async () => {
+  const bigPayload = 'x'.repeat(200 * 1024);
+  const host = createControlHost({
+    uin: '10002',
+    native: {} as NativePort,
+    vault: memoryVault(),
+    botFactory: () => ({
+      ...fakeBot(undefined),
+      onebot: {
+        port: undefined,
+        actions: () => ['get_group_msg_history'],
+        skipped: () => [],
+        networks: () => [],
+        observeMessage: async () => false,
+        start: async () => {},
+        stop: async () => {},
+        describe: () => [
+          {
+            name: 'get_group_msg_history',
+            summary: '获取群历史消息',
+            description: '获取群历史消息',
+            group: 'message',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+        call: async () => ({ status: 'ok', retcode: 0, data: { payload: bigPayload } }),
+      },
+    }),
+  });
+
+  const started = await call(host, 'attach', {
+    pid: 1234,
+    uin: '10002',
+    uid: 'uid-1',
+    guid: 'guid-1',
+    a2: 'aa',
+    d2: 'bb',
+    d2Key: 'cc',
+    subAppId: DEVICE.subAppId,
+  });
+  assert.equal(started.ok, true);
+
+  const res = await call(host, 'onebot.mcpCall', {
+    name: 'get_group_msg_history',
+    allowWrites: false,
+    arguments: {},
+    timeoutMs: 90_000,
+  });
+  assert.equal(res.ok, true);
+  assert.equal((res.result as { data: { payload: string } }).data.payload.length, 200 * 1024);
 });
