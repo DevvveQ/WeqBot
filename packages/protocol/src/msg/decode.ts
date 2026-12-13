@@ -76,11 +76,11 @@ function atMarkerOf(
 
 /**
  * 把老 wire 的 TEXT_ELEM 提升成 codec 风格元素（str → textContent）：
- * pbReserve 里同时带目标 uin + uid 的拆成 kind='at'；只有 uid 的重复项直接丢弃。
+ * pbReserve 里带 atTargetUid 的拆成 kind='at'；服务端重复的「无 fromUin」@
+ * 由 {@link liftElemList} 在同消息存在同 uid 且带 fromUin 的 @ 时去重，避免误杀单条无 fromUin 的 @。
  */
-function liftTextElem(text: Record<string, unknown>): Record<string, unknown> | undefined {
+function liftTextElem(text: Record<string, unknown>): Record<string, unknown> {
   const marker = atMarkerOf(text.pbReserve);
-  if (marker !== undefined && !('uin' in marker)) return undefined;
   const isAt = marker !== undefined;
   const out: Record<string, unknown> = { kind: isAt ? 'at' : 'text', textContent: text.str ?? '' };
   if (isAt) out.atTargetUid = marker.uid;
@@ -307,6 +307,103 @@ function liftFlashPhotoElem(pb: Record<string, unknown>): Record<string, unknown
 function hexToBytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) out += bytes[i]!.toString(16).padStart(2, '0');
+  return out;
+}
+
+function md5KeyOf(value: unknown): string | undefined {
+  if (value instanceof Uint8Array && value.length > 0) return bytesToHex(value);
+  if (typeof value === 'string' && value.length > 0) return value.toLowerCase();
+  return undefined;
+}
+
+/**
+ * 老式群图片（Elem.customFace，tag 8）：部分老客户端或机器人只发此元素，不带 NT commonElem(48)。
+ * 保留纯数字 fileId 作为 fileToken 与 /gchatpic_new/... 相对 originalUrl，供现有老图下载链路消费。
+ */
+function liftCustomFaceElem(cf: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { kind: 'pic' };
+  if (cf.filePath !== undefined) out.fileName = cf.filePath;
+  if (cf.size !== undefined) out.fileSize = cf.size;
+  if (cf.width !== undefined) out.imgWidth = cf.width;
+  if (cf.height !== undefined) out.imgHeight = cf.height;
+  if (cf.imageType !== undefined) out.imgType = cf.imageType;
+  if (cf.origin !== undefined) out.isOriginal = cf.origin === 1;
+  if (cf.md5 instanceof Uint8Array && cf.md5.length > 0) out.md5Bytes = cf.md5;
+  if (typeof cf.fileId === 'number' && cf.fileId > 0) out.fileToken = String(cf.fileId);
+  const originalUrl =
+    (typeof cf.origUrl === 'string' && cf.origUrl) ||
+    (typeof cf.bigUrl === 'string' && cf.bigUrl) ||
+    (typeof cf.thumbUrl === 'string' && cf.thumbUrl) ||
+    '';
+  if (originalUrl) out.originalUrl = originalUrl;
+  if (typeof cf.thumbUrl === 'string' && cf.thumbUrl && cf.thumbUrl !== originalUrl) {
+    out.thumbnailUrl = cf.thumbUrl;
+  }
+  const pbRes = cf.pbRes as { subType?: number; summary?: string } | undefined;
+  const subType = pbRes?.subType ?? cf.bizType;
+  if (subType !== undefined) out.subType = subType;
+  if (typeof pbRes?.summary === 'string' && pbRes.summary) out.summary = [pbRes.summary];
+  return out;
+}
+
+/** 老式私聊图片（Elem.notOnlineImage，tag 4）。 */
+function liftNotOnlineImageElem(img: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { kind: 'pic' };
+  if (img.filePath !== undefined) out.fileName = img.filePath;
+  if (img.fileLen !== undefined) out.fileSize = img.fileLen;
+  if (img.picWidth !== undefined) out.imgWidth = img.picWidth;
+  if (img.picHeight !== undefined) out.imgHeight = img.picHeight;
+  if (img.imgType !== undefined) out.imgType = img.imgType;
+  if (img.original !== undefined) out.isOriginal = img.original === 1;
+  if (img.picMd5 instanceof Uint8Array && img.picMd5.length > 0) out.md5Bytes = img.picMd5;
+  const pbRes = img.pbRes as
+    | { subType?: number; summary?: string; url?: string; md5Str?: string }
+    | undefined;
+  if (typeof pbRes?.md5Str === 'string' && pbRes.md5Str) out.md5 = pbRes.md5Str.toLowerCase();
+  const token =
+    (typeof img.downloadPath === 'string' && img.downloadPath) ||
+    (typeof img.resId === 'string' && img.resId) ||
+    (typeof img.fileId === 'number' && img.fileId > 0 ? String(img.fileId) : '');
+  if (token) out.fileToken = token;
+  const originalUrl =
+    (typeof img.origUrl === 'string' && img.origUrl) ||
+    (typeof img.bigUrl === 'string' && img.bigUrl) ||
+    (typeof img.thumbUrl === 'string' && img.thumbUrl) ||
+    (typeof pbRes?.url === 'string' && pbRes.url) ||
+    '';
+  if (originalUrl) out.originalUrl = originalUrl;
+  if (typeof img.thumbUrl === 'string' && img.thumbUrl && img.thumbUrl !== originalUrl) {
+    out.thumbnailUrl = img.thumbUrl;
+  }
+  const subType = pbRes?.subType ?? img.bizType;
+  if (subType !== undefined) out.subType = subType;
+  if (typeof pbRes?.summary === 'string' && pbRes.summary) out.summary = [pbRes.summary];
+  return out;
+}
+
+/** 老式视频（Elem.videoFile，tag 19）。 */
+function liftVideoFileElem(vf: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { kind: 'video' };
+  if (vf.fileName !== undefined) out.fileName = vf.fileName;
+  if (vf.fileSize !== undefined) out.fileSize = vf.fileSize;
+  if (typeof vf.fileUuid === 'string' && vf.fileUuid) out.fileToken = vf.fileUuid;
+  if (vf.fileMd5 instanceof Uint8Array && vf.fileMd5.length > 0) out.md5Bytes = vf.fileMd5;
+  if (vf.fileTime !== undefined) out.videoDuration = vf.fileTime;
+  const width =
+    typeof vf.fileWidth === 'number' && vf.fileWidth > 0 ? vf.fileWidth : vf.thumbWidth;
+  const height =
+    typeof vf.fileHeight === 'number' && vf.fileHeight > 0 ? vf.fileHeight : vf.thumbHeight;
+  if (width !== undefined) out.videoWidth = width;
+  if (height !== undefined) out.videoHeight = height;
+  if (vf.thumbFileMd5 instanceof Uint8Array && vf.thumbFileMd5.length > 0) {
+    out.channelParams = vf.thumbFileMd5;
+  }
   return out;
 }
 /**
@@ -538,16 +635,16 @@ function liftReplyElem(src: Record<string, unknown>): Record<string, unknown> {
     }
   }
   const rawElems = (src.origElementsRaw as Uint8Array[] | undefined) ?? [];
-  const origElements = rawElems
+  const decodedOrigElems = rawElems
     .map((raw) => {
       try {
-        return liftElem(decode(ELEM, raw) as Record<string, unknown>, null);
+        return decode(ELEM, raw) as Record<string, unknown>;
       } catch {
         return undefined;
       }
     })
-    .filter((el): el is Record<string, unknown> => el !== undefined)
-    .filter((el, i, elements) => !isTrailingFallback(el, elements[i - 1]));
+    .filter((el): el is Record<string, unknown> => el !== undefined);
+  const origElements = liftElemList(decodedOrigElems, null);
   const out: Record<string, unknown> = { kind: 'reply' };
   if (seq !== undefined) {
     out.origMsgSeq = seq;
@@ -640,7 +737,12 @@ function liftElem(
   ) {
     return liftPicElem(decode(PIC_COMMON_PB, common.pbElem) as Record<string, unknown>);
   }
-  if (common?.serviceType === 48 && common.businessType === 21 && common.pbElem) {
+  // 视频：群聊 21；私聊 11，两者结构与 VIDEO_COMMON_PB 一致。
+  if (
+    common?.serviceType === 48 &&
+    (common.businessType === 21 || common.businessType === 11) &&
+    common.pbElem
+  ) {
     return liftVideoElem(decode(VIDEO_COMMON_PB, common.pbElem) as Record<string, unknown>);
   }
   // 语音：群聊 22；私聊实测（安卓真机抓包）是 12，两者都收。
@@ -686,10 +788,101 @@ function liftElem(
   if (rich?.serviceId === 35 && rich.template1) return liftMultiMsgElem(rich);
   const light = elem.lightApp as { data?: Uint8Array } | undefined;
   if (light?.data) return liftArkElem(light);
+  const customFace = elem.customFace as Record<string, unknown> | undefined;
+  if (customFace) return liftCustomFaceElem(customFace);
+  const notOnlineImage = elem.notOnlineImage as Record<string, unknown> | undefined;
+  if (notOnlineImage) return liftNotOnlineImageElem(notOnlineImage);
+  const videoFile = elem.videoFile as Record<string, unknown> | undefined;
+  if (videoFile) return liftVideoFileElem(videoFile);
   const wallet = elem.wallet as Record<string, unknown> | undefined;
   if (wallet) return liftWalletElem(wallet);
-  // 未适配的未知元素类型直接丢弃，不再原样输出。
-  return undefined;
+  // 附在图片/消息上的扩展标记（serviceType=38）无独立正文，静默忽略。
+  if (common?.serviceType === 38) return undefined;
+  const keys = Object.keys(elem);
+  if (keys.length === 0) return undefined;
+  const protocolTag = common
+    ? `common:${common.serviceType ?? '?'}/${common.businessType ?? '?'}`
+    : trans
+      ? `trans:${trans.elemType ?? '?'}`
+      : rich
+        ? `rich:${rich.serviceId ?? '?'}`
+        : `elem:${keys[0]}`;
+  return { kind: 'unknown', elementType: 0, protocolTag };
+}
+
+/** 批量提升 ELEM：处理老新双带图片/视频去重、紧邻重复 @ 去重与特殊消息兼容文案隐藏。 */
+function liftElemList(
+  elems: Record<string, unknown>[],
+  dress: DecodedDress | null,
+): Record<string, unknown>[] {
+  const modernPicMd5s = new Set<string>();
+  const modernPicIndices = new Set<number>();
+  const modernVideoMd5s = new Set<string>();
+  const modernVideoIndices = new Set<number>();
+  const atUidsWithUin = new Set<string>();
+  for (let i = 0; i < elems.length; i++) {
+    const text = elems[i]?.text as Record<string, unknown> | undefined;
+    if (text) {
+      const marker = atMarkerOf(text.pbReserve);
+      if (marker && 'uin' in marker) atUidsWithUin.add(marker.uid);
+    }
+    const common = elems[i]?.commonElem as
+      | { serviceType?: number; businessType?: number; pbElem?: Uint8Array }
+      | undefined;
+    if (common?.serviceType !== 48 || !common.pbElem) continue;
+    if (common.businessType === 20 || common.businessType === 10) {
+      modernPicIndices.add(i);
+      try {
+        const pb = decode(PIC_COMMON_PB, common.pbElem) as {
+          file?: { body?: { info?: { md5Bytes?: string } } };
+        };
+        const key = md5KeyOf(pb.file?.body?.info?.md5Bytes);
+        if (key) modernPicMd5s.add(key);
+      } catch {
+        // 解析失败时后续正常进入 liftElem 处理。
+      }
+    } else if (common.businessType === 21 || common.businessType === 11) {
+      modernVideoIndices.add(i);
+      try {
+        const pb = decode(VIDEO_COMMON_PB, common.pbElem) as {
+          files?: Array<{ body?: { info?: { md5Bytes?: string } } }>;
+        };
+        const key = md5KeyOf(pb.files?.[0]?.body?.info?.md5Bytes);
+        if (key) modernVideoMd5s.add(key);
+      } catch {
+        // 解析失败时后续正常进入 liftElem 处理。
+      }
+    }
+  }
+
+  const lifted: Record<string, unknown>[] = [];
+  for (let i = 0; i < elems.length; i++) {
+    const elem = elems[i]!;
+    const text = elem.text as Record<string, unknown> | undefined;
+    if (text) {
+      const marker = atMarkerOf(text.pbReserve);
+      if (marker && !('uin' in marker) && atUidsWithUin.has(marker.uid)) continue;
+    }
+    const customFace = elem.customFace as Record<string, unknown> | undefined;
+    if (customFace) {
+      const md5 = md5KeyOf(customFace.md5);
+      if (md5 ? modernPicMd5s.has(md5) : modernPicIndices.has(i + 1)) continue;
+    }
+    const notOnlineImage = elem.notOnlineImage as Record<string, unknown> | undefined;
+    if (notOnlineImage) {
+      const pbRes = notOnlineImage.pbRes as { md5Str?: string } | undefined;
+      const md5 = md5KeyOf(notOnlineImage.picMd5) ?? md5KeyOf(pbRes?.md5Str);
+      if (md5 ? modernPicMd5s.has(md5) : modernPicIndices.has(i + 1)) continue;
+    }
+    const videoFile = elem.videoFile as Record<string, unknown> | undefined;
+    if (videoFile) {
+      const md5 = md5KeyOf(videoFile.fileMd5);
+      if (md5 ? modernVideoMd5s.has(md5) : modernVideoIndices.has(i + 1)) continue;
+    }
+    const item = liftElem(elem, dress);
+    if (item !== undefined) lifted.push(item);
+  }
+  return lifted.filter((el, i, arr) => !isTrailingFallback(el, arr[i - 1]));
 }
 export interface DecodedMessage {
   head: {
@@ -812,10 +1005,7 @@ export function decodeMessageBody(raw: RawMessageBody): DecodedMessage {
 
   // 装扮和元素无关：散落在 elems 里的装扮 elem 只用于聚合 dress，不进 elements。
   const dress: DecodedDress = { bubble: 0, font: 0, widget: 0 };
-  const elements = elems
-    .map((elem) => liftElem(elem, dress))
-    .filter((el): el is Record<string, unknown> => el !== undefined)
-    .filter((el, i, elements) => !isTrailingFallback(el, elements[i - 1]));
+  const elements = liftElemList(elems, dress);
 
   // 私聊文件不在 richText.elems 里：老 wire 走 MsgBody.msgContent 的 notOnlineFile
   //（部分消息也会放在 richText.notOnlineFile，两种都收）。
