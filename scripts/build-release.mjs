@@ -232,7 +232,7 @@ function readmeText(version, platform, variant) {
     '  config.example.json         配置样例（字段说明见文档）',
     '',
     '原生组件目录可以用 --native-dir 或 WEQBOT_NATIVE_DIR 改到别处。',
-    '文档：https://github.com/weq-devs/WeqBot/tree/main/docs',
+    '文档：https://github.com/DevvveQ/WeqBot/tree/main/docs',
     '',
   ].join('\n');
 }
