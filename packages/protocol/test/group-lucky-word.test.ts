@@ -212,7 +212,7 @@ test('抽取返回词与抽取者；缺词信息判为格式异常', async () =>
             word_desc: '意为灵丹妙药',
             url_prefix: 'https://tianquan.gtimg.cn/groupluckyword/item',
           },
-          chosen_uin: '1707889225',
+          chosen_uin: '10001',
           chosen_time: 1797178182,
         },
       },
@@ -221,7 +221,7 @@ test('抽取返回词与抽取者；缺词信息判为格式异常', async () =>
   const result = await drawGroupLuckyWord(cred, '839351743');
   assert.equal(result.word.wordId, '25');
   assert.equal(result.word.wording, 'elixir');
-  assert.equal(result.chosenUin, '1707889225');
+  assert.equal(result.chosenUin, '10001');
   assert.equal(result.chosenTime, 1797178182);
   assert.equal(result.chosenNick, '');
 
