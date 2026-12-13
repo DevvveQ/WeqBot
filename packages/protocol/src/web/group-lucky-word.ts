@@ -337,17 +337,18 @@ export async function fetchGroupLuckyWordList(
 
   const equipped = mapGroupLuckyWordEquipped(data.equip_info);
   const closed = data.is_lucky_word_closed === true;
-  if (closed) {
+  // 群还没抽到幸运词时，QQ 会省略 word_list。
+  if (closed || data.word_list == null) {
     return {
       equipped,
       words: [],
       nextPos: 0,
-      closed: true,
+      closed,
       memberPrivilege: num(data.member_privilege),
     };
   }
 
-  if (!Array.isArray(data.word_list)) throw new Error('群幸运词响应缺少词表');
+  if (!Array.isArray(data.word_list)) throw new Error('群幸运词响应词表格式异常');
   return {
     equipped,
     words: data.word_list

@@ -158,12 +158,27 @@ test('业务错误码透出文案；票据失效仍是 WebAuthError', async () =
   );
 });
 
-test('缺词表或空回包不降级成「没有幸运词」', async () => {
+test('群尚未抽到幸运词时缺省词表，返回空列表并结束分页', async () => {
+  const calls = transport([
+    { retcode: 0, data: { is_lucky_word_closed: false, member_privilege: 1, next_pos: 20 } },
+  ]);
+  const page = await fetchGroupLuckyWordList(cred, { groupCode: '10001' });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(page, {
+    equipped: null,
+    words: [],
+    nextPos: 0,
+    closed: false,
+    memberPrivilege: 1,
+  });
+});
+
+test('缺少数据或词表格式异常仍报错', async () => {
   transport([{ retcode: 0 }]);
   await assert.rejects(() => fetchGroupLuckyWordList(cred, { groupCode: '839351743' }), /缺少数据/);
 
-  transport([{ retcode: 0, data: { is_lucky_word_closed: false } }]);
-  await assert.rejects(() => fetchGroupLuckyWordList(cred, { groupCode: '839351743' }), /缺少词表/);
+  transport([{ retcode: 0, data: { word_list: {} } }]);
+  await assert.rejects(() => fetchGroupLuckyWordList(cred, { groupCode: '10001' }), /词表格式异常/);
 });
 
 test('切换与启用只发一次，字段与抓包一致', async () => {
