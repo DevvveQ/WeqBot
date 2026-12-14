@@ -188,6 +188,9 @@ function liftVideoElem(pb: Record<string, unknown>): Record<string, unknown> {
   if (videoBody?.ttl !== undefined) out.fileTTL = videoBody.ttl;
   if (videoBody?.subType !== undefined) out.subType = videoBody.subType;
   if (thumbBody?.fileToken !== undefined) out.videoToken = thumbBody.fileToken;
+  // 手机转发时缩略图可能有独立文件名，不能从原片文件名推算。
+  if (typeof thumbInfo?.fileName === 'string' && thumbInfo.fileName)
+    out.coverFileName = thumbInfo.fileName;
   if (typeof thumbInfo?.md5Bytes === 'string' && thumbInfo.md5Bytes)
     out.channelParams = hexToBytes(thumbInfo.md5Bytes);
   if (typeof thumbInfo?.contentHash === 'string' && thumbInfo.contentHash)
@@ -395,8 +398,7 @@ function liftVideoFileElem(vf: Record<string, unknown>): Record<string, unknown>
   if (typeof vf.fileUuid === 'string' && vf.fileUuid) out.fileToken = vf.fileUuid;
   if (vf.fileMd5 instanceof Uint8Array && vf.fileMd5.length > 0) out.md5Bytes = vf.fileMd5;
   if (vf.fileTime !== undefined) out.videoDuration = vf.fileTime;
-  const width =
-    typeof vf.fileWidth === 'number' && vf.fileWidth > 0 ? vf.fileWidth : vf.thumbWidth;
+  const width = typeof vf.fileWidth === 'number' && vf.fileWidth > 0 ? vf.fileWidth : vf.thumbWidth;
   const height =
     typeof vf.fileHeight === 'number' && vf.fileHeight > 0 ? vf.fileHeight : vf.thumbHeight;
   if (width !== undefined) out.videoWidth = width;

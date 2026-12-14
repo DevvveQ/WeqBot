@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeMessage } from '../src/msg/decode';
-import {
-  PIC_COMMON_PB,
-  PUSH_MSG_BODY,
-  TEXT_PB_RESERVE,
-  VIDEO_COMMON_PB,
-} from '../src/msg/schemas';
+import { PIC_COMMON_PB, PUSH_MSG_BODY, TEXT_PB_RESERVE, VIDEO_COMMON_PB } from '../src/msg/schemas';
 import { encode } from '../src/protobuf';
 
 function wrapGroupBody(elems: Record<string, unknown>[]): Uint8Array {
@@ -174,6 +169,7 @@ test('私聊视频 commonElem(48/11) 正常解为 video', () => {
       {
         body: {
           info: {
+            fileName: 'forwarded-poster.jpg',
             md5Bytes: '13f36253fb67255b36d07875fa0a814a',
             contentHash: 'ce8afce51ad2af74b068318df3a714525e62403a',
           },
@@ -190,6 +186,7 @@ test('私聊视频 commonElem(48/11) 正常解为 video', () => {
   assert.equal(decoded.elements[0]?.kind, 'video');
   assert.equal(decoded.elements[0]?.fileToken, 'c2c_video_token');
   assert.equal(decoded.elements[0]?.videoToken, 'c2c_cover_token');
+  assert.equal(decoded.elements[0]?.coverFileName, 'forwarded-poster.jpg');
   assert.equal(decoded.elements[0]?.videoDuration, 7);
 });
 
