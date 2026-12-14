@@ -189,7 +189,13 @@ export interface SendMarkdownElement {
   markdownContent: string;
   markdownTextSummary?: string;
   /** 转发闪传卡片时保留文件集身份，与收侧 commonElem 的 tag 7 对齐。 */
-  flashTransferInfo?: { fileSetId: string };
+  flashTransferInfo?: {
+    fileSetId: string;
+    thumbnailName?: string;
+    fileBytes?: number;
+    thumbAlt?: { fileId?: string; urlInfo?: { type?: number; url?: string } };
+    createTime?: number;
+  };
 }
 
 /**

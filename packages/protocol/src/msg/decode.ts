@@ -459,7 +459,7 @@ function fileElemValueOffset(elemValue: Uint8Array): number {
 
 /**
  * 把 commonElem(serviceType=45) 的 pbElem 提升成 codec 风格 markdown 元素：
- * 只保留 markdownContent / markdownTextSummary / fileSetId（闪传时才有）。
+ * 保留正文、摘要以及闪传文件集与缩略图。
  */
 function liftMarkdownElem(pb: Record<string, unknown>): Record<string, unknown> {
   const flash = pb.flashTransferInfo as Record<string, unknown> | undefined;
@@ -468,7 +468,7 @@ function liftMarkdownElem(pb: Record<string, unknown>): Record<string, unknown> 
   if (pb.markdownTextSummary !== undefined) out.markdownTextSummary = pb.markdownTextSummary;
   // 与 codec 命名对齐：闪传信息挂在 flashTransferInfo 下（前端 QqMessageContent 靠
   // data.flashTransferInfo 识别闪传卡片并传给 QqFlashTransfer），而不是平铺 fileSetId。
-  if (flash?.fileSetId !== undefined) out.flashTransferInfo = { fileSetId: flash.fileSetId };
+  if (flash?.fileSetId !== undefined) out.flashTransferInfo = flash;
   return out;
 }
 

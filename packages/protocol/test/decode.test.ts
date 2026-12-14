@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeMessage } from '../src/msg/decode';
-import { PIC_COMMON_PB, PUSH_MSG_BODY, TEXT_PB_RESERVE, VIDEO_COMMON_PB } from '../src/msg/schemas';
+import {
+  MARKDOWN_COMMON_PB,
+  PIC_COMMON_PB,
+  PUSH_MSG_BODY,
+  TEXT_PB_RESERVE,
+  VIDEO_COMMON_PB,
+} from '../src/msg/schemas';
 import { encode } from '../src/protobuf';
 
 function wrapGroupBody(elems: Record<string, unknown>[]): Uint8Array {
@@ -279,4 +285,18 @@ test('未适配的业务元素产出 unknown 占位而非静默丢弃，空 elem
   assert.deepEqual(decoded.elements, [
     { kind: 'unknown', elementType: 0, protocolTag: 'common:99/7' },
   ]);
+});
+
+test('闪传接收保留独立的封面 URL 和文件集身份', () => {
+  const flashTransferInfo = {
+    fileSetId: 'file-set',
+    thumbnailName: 'thumb.png',
+    fileBytes: 12,
+    thumbAlt: { fileId: 'thumb-id', urlInfo: { type: 1, url: 'https://example.org/cover.png' } },
+  };
+  const pbElem = encode(MARKDOWN_COMMON_PB, { markdownContent: '[闪传]', flashTransferInfo });
+  const decoded = decodeMessage(
+    wrapGroupBody([{ commonElem: { serviceType: 45, businessType: 0, pbElem } }]),
+  );
+  assert.deepEqual(decoded.elements[0]?.flashTransferInfo, flashTransferInfo);
 });

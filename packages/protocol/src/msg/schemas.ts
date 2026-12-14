@@ -543,10 +543,18 @@ export const PTT_COMMON_PB: ProtoMessage = message([
 
 // ---------- commonElem(serviceType=45) markdown ----------
 
-/** pbElem.7：闪传信息，只取 fileSetId（filesetid 不是必需，缺省不输出）。 */
-export const MARKDOWN_FLASH_INFO: ProtoMessage = message([f('fileSetId', 1, 'string')]);
+/** pbElem.7：闪传文件集和公开缩略图，对应桌面 48708。 */
+const FLASH_THUMB_URL = message([f('type', 1, 'uint32'), f('url', 2, 'string')]);
+const FLASH_THUMB = message([f('fileId', 1, 'string'), f('urlInfo', 2, FLASH_THUMB_URL)]);
+export const MARKDOWN_FLASH_INFO: ProtoMessage = message([
+  f('fileSetId', 1, 'string'),
+  f('thumbnailName', 2, 'string'),
+  f('fileBytes', 3, 'uint32'),
+  f('thumbAlt', 4, FLASH_THUMB),
+  f('createTime', 6, 'uint32'),
+]);
 
-/** commonElem(serviceType=45).pbElem 顶层：只保留 markdownContent / markdownTextSummary / fileSetId。 */
+/** commonElem(serviceType=45).pbElem 顶层：正文、摘要与闪传文件集。 */
 export const MARKDOWN_COMMON_PB: ProtoMessage = message([
   f('markdownContent', 1, 'string'),
   f('markdownTextSummary', 5, 'string'),
