@@ -529,7 +529,9 @@ function decodeGroupMember(raw: RawMessageBody): PushEvent | null {
         action: 'join',
         // 入群的 operatorBytes 两种形态都见过（裸 uid / OperatorInfo）。
         operatorUid: decodeOperator(change.operatorBytes, true),
-        joinType: operation === 3 ? 'invite' : 'approve',
+        // 省略操作字段时只确认入群，不能据此认定审批通过。
+        joinType:
+          change.decreaseType === undefined ? undefined : operation === 3 ? 'invite' : 'approve',
       } satisfies PushGroupMemberEvent;
     }
 

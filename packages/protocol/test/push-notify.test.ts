@@ -72,6 +72,17 @@ test('33 入群：成员与操作者 uid 都带出来，区分邀请 / 审批', 
   assert.equal(event.joinType, 'invite');
 });
 
+test('33 省略操作类型时仍是入群事件，但不能确定进群方式', () => {
+  const [event] = decodePushBody(
+    notify(33, 0, encode(GROUP_CHANGE, { groupUin: GROUP, memberUid: 'u_member' })),
+  );
+  assert.equal(event?.kind, 'group-member');
+  if (event?.kind === 'group-member') {
+    assert.equal(event.action, 'join');
+    assert.equal(event.joinType, undefined);
+  }
+});
+
 test('34 退群：129 = 解散，130 = 主动退群', () => {
   const [disband] = decodePushBody(
     notify(
