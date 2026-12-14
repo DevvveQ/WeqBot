@@ -314,7 +314,7 @@ export namespace GetContactOnlineStatus {
       status: rawStatus === 11 ? 10 : rawStatus,
       extStatus,
       customStatus:
-        extStatus === 2000 && typeof custom?.text === 'string' && custom.faceType !== undefined
+        extStatus === 2000 && typeof custom?.text === 'string'
           ? { text: custom.text, faceId: toInt(custom.faceId), faceType: toInt(custom.faceType) }
           : undefined,
     };

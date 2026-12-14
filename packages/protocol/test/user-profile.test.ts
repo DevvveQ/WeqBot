@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decode, encode } from '../src/protobuf';
+import { GetContactOnlineStatus } from '../src/oidb/profile/status';
 import {
   deserializeProfile,
   FetchUserProfile,
@@ -123,4 +124,20 @@ test('响应没有 body 时报错', () => {
 test('readProperties 兼容 repeated 字段缺失与空表', () => {
   assert.equal(readProperties({ body: {} }).numbers.size, 0);
   assert.equal(readProperties({ body: { properties: {} } }).bytes.size, 0);
+});
+
+test('好友只设置文字时允许线上回包省略表情字段', () => {
+  const schema = GetContactOnlineStatus.respSchema;
+  const bytes = encode(schema, {
+    uid: 'u_peer',
+    status: 11,
+    extStatus: 2000,
+    custom: { text: '在看书' },
+  });
+  assert.deepEqual(GetContactOnlineStatus.deserialize(decode(schema, bytes)), {
+    uid: 'u_peer',
+    status: 10,
+    extStatus: 2000,
+    customStatus: { faceId: 0, faceType: 0, text: '在看书' },
+  });
 });
