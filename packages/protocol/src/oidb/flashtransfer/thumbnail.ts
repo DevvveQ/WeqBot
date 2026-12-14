@@ -3,9 +3,7 @@
 // 抓包时序:prepare → 主文件上传 → apply → sliceupload,由 upload.ts 编排。
 // 封面图 fileId 的 TTL 与主文件不同(8985599)。
 //
-// 支持 PNG / JPEG 两种封面:格式由本地字节的 magic 探测。用户自定义封面走「直通」
-// (渲染层不再重绘/压缩),所以这里必须两种都认。JPEG 用 appid 14902 + formatCode 2,
-// PNG 用 appid 14903 + formatCode 26(与 prepare / apply 的 isJpg 分支一致)。
+// 文件集封面用独立 UUID 的 PNG。文件详情的 JPEG 预览复用对应原图的 UUID。
 
 import { randomUUID } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
@@ -38,6 +36,7 @@ export interface PreparedThumbnail {
   fileIndex: number;
   /** 封面格式(png / jpg),决定 prepare / apply 的 thumbType 与 fileId appid。 */
   thumbType: FlashThumbType;
+  formatCode: number;
   /** null 表示秒传命中(无需实际 sliceupload)。 */
   rkey: string | null;
   fileId: string;
@@ -61,20 +60,23 @@ export async function prepareThumbnail(
   nt: OidbNative,
   pid: number,
   filesetUuid: string,
-  thumbPath: string,
+  input: string | Uint8Array,
   fileIndex: number,
+  source?: { fileUuid: string; formatCode: number },
 ): Promise<PreparedThumbnail> {
-  const thumbBytes = await fsp.readFile(thumbPath);
-  const thumbType = detectThumbType(new Uint8Array(thumbBytes));
+  const thumbBytes = typeof input === 'string' ? await fsp.readFile(input) : input;
+  const thumbType = detectThumbType(thumbBytes);
   if (thumbType === null) {
-    throw new Error(`thumbnail must be a valid PNG or JPEG: ${thumbPath}`);
+    throw new Error('thumbnail must be a valid PNG or JPEG');
   }
-  const { width, height } = detectImageFormat(new Uint8Array(thumbBytes));
+  const { width, height } = detectImageFormat(thumbBytes);
   const isJpg = thumbType === 'jpg';
   const appid = isJpg ? FLASH_APPID_JPG_THUMB : FLASH_APPID_PNG_THUMB;
-  const fileUuid = randomUUID();
-  const fileName = `${randomUUID().slice(0, 8)}_one.${isJpg ? 'jpg' : 'png'}`;
-  const hashes = computeHashes(new Uint8Array(thumbBytes));
+  if (source && !isJpg) throw new Error('file preview must be a JPEG');
+  const hashes = computeHashes(thumbBytes);
+  const formatCode = source?.formatCode ?? (isJpg ? 2 : 26);
+  const fileUuid = source?.fileUuid ?? randomUUID();
+  const fileName = source ? `${hashes.md5Hex}.jpg` : `${randomUUID().slice(0, 8)}_one.${thumbType}`;
   const fileSize = thumbBytes.length;
 
   const rkey = await PrepareUpload.invoke(nt, pid, {
@@ -84,7 +86,7 @@ export async function prepareThumbnail(
     fileSize,
     sha1: hashes.sha1Hex,
     fileIndex,
-    formatCode: isJpg ? 2 : 26,
+    formatCode,
     thumbType,
     width,
     height,
@@ -96,6 +98,7 @@ export async function prepareThumbnail(
     filesetUuid,
     fileIndex,
     thumbType,
+    formatCode,
     rkey,
     fileId: buildFileId(hashes.sha1, fileSize, appid),
     fileUuid,
@@ -104,8 +107,8 @@ export async function prepareThumbnail(
     md5Hex: hashes.md5Hex,
     sha1Hex: hashes.sha1Hex,
     sha1: new Uint8Array(hashes.sha1),
-    sha1StateV: computeSha1StateV(new Uint8Array(thumbBytes), 1, fileSize),
-    chunk: new Uint8Array(thumbBytes),
+    sha1StateV: computeSha1StateV(thumbBytes, 1, fileSize),
+    chunk: thumbBytes,
     width,
     height,
     appid,
@@ -115,7 +118,6 @@ export async function prepareThumbnail(
 
 /** 阶段2:apply 注册 fileId 绑定进 fileset。 */
 export async function applyThumbnail(thumb: PreparedThumbnail): Promise<void> {
-  const isJpg = thumb.thumbType === 'jpg';
   thumb.filesetRef = await ApplyUpload.invoke(thumb.nt, thumb.pid, {
     filesetUuid: thumb.filesetUuid,
     fileUuid: thumb.fileUuid,
@@ -125,7 +127,7 @@ export async function applyThumbnail(thumb: PreparedThumbnail): Promise<void> {
     md5: thumb.md5Hex,
     sha1: thumb.sha1Hex,
     fileIndex: thumb.fileIndex,
-    formatCode: isJpg ? 2 : 26,
+    formatCode: thumb.formatCode,
     thumbType: thumb.thumbType,
     width: thumb.width,
     height: thumb.height,

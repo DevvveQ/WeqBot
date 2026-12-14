@@ -53,6 +53,8 @@ const MAX_FLASH_BYTES = 4 * 1024 * 1024 * 1024;
 export interface FlashUploadItem {
   path: string;
   name?: string;
+  /** 详情页展示的单图预览，与文件集封面相互独立。 */
+  previewJpeg?: Uint8Array;
 }
 
 export interface FlashUploadOptions {
@@ -77,6 +79,7 @@ export interface FlashFilesetPending {
   shareUrl: string;
   thumbPath?: string;
   items: FlashStagedItem[];
+  previewJpeg?: Uint8Array;
 }
 
 /** 一个待上传文件的固定元数据(commit/prepare/apply 共用)。 */
@@ -186,6 +189,9 @@ export async function createFlashFileset(
     filesetUuid: apply.filesetUuid,
     shareUrl: apply.uploadUrl,
     thumbPath: opts.thumbPath,
+    ...(!isMulti && first.formatCode === 26 && files[0]?.previewJpeg
+      ? { previewJpeg: files[0].previewJpeg }
+      : {}),
     items,
   };
 }
@@ -292,6 +298,20 @@ export async function uploadFlashMainFiles(
       );
     }),
   );
+
+  // 主文件即使秒传，也要单独登记文件预览。序号排在主文件与可选的文件集封面之后。
+  if (pending.previewJpeg && items.length === 1) {
+    const preview = await prepareThumbnail(
+      nt,
+      pid,
+      filesetUuid,
+      pending.previewJpeg,
+      items.length + (pending.thumbPath ? 2 : 1),
+      items[0]!,
+    );
+    await applyThumbnail(preview);
+    await sliceuploadThumbnail(preview);
+  }
 
   onProgress?.(confirmed);
   await SetFilesetStatus.invoke(nt, pid, { filesetUuid });
