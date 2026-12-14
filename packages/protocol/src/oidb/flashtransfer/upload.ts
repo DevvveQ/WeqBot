@@ -40,7 +40,7 @@ import {
 import { ApplyUpload } from './apply-upload';
 import { CommitFile, type CommitEntry } from './commit-file';
 import { CompleteFileset } from './complete-fileset';
-import { buildFileId, FLASH_APPID_MAIN } from './file-id';
+import { FLASH_APPID_MAIN } from './file-id';
 import { fileTypeCode } from './file-type';
 import { PrepareUpload } from './prepare-upload';
 import { SetFilesetStatus } from './set-status';
@@ -113,7 +113,7 @@ async function prepareAndApply(
   item: FlashStagedItem,
 ): Promise<PreparedUpload | null> {
   const hashes = await hashFlashFileStreaming(item.path);
-  const rkey = await PrepareUpload.invoke(nt, pid, {
+  const { rkey, ...index } = await PrepareUpload.invoke(nt, pid, {
     filesetUuid,
     fileUuid: item.fileUuid,
     fileName: item.fileName,
@@ -122,11 +122,10 @@ async function prepareAndApply(
     fileIndex: item.fileIndex,
     formatCode: item.formatCode,
   });
-  const fileId = buildFileId(hashes.sha1, item.fileSize);
   const filesetRef = await ApplyUpload.invoke(nt, pid, {
     filesetUuid,
     fileUuid: item.fileUuid,
-    fileId,
+    ...index,
     fileName: item.fileName,
     fileSize: item.fileSize,
     md5: hashes.md5Hex,

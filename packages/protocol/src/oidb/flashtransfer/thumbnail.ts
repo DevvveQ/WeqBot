@@ -13,8 +13,8 @@ import { computeSha1StateV } from '../../highway';
 import { computeHashes } from '../../highway';
 import { detectImageFormat, PIC_FORMAT_JPEG, PIC_FORMAT_PNG } from '../../highway';
 import { ApplyUpload } from './apply-upload';
-import { FLASH_APPID_JPG_THUMB, FLASH_APPID_PNG_THUMB, buildFileId } from './file-id';
-import { PrepareUpload } from './prepare-upload';
+import { FLASH_APPID_JPG_THUMB, FLASH_APPID_PNG_THUMB } from './file-id';
+import { type FlashUploadIndex, PrepareUpload } from './prepare-upload';
 
 /** 缩略图类型:与 PrepareUpload / ApplyUpload 的 `thumbType` 取值一致。 */
 export type FlashThumbType = 'png' | 'jpg';
@@ -29,7 +29,7 @@ export function detectThumbType(bytes: Uint8Array): FlashThumbType | null {
 }
 
 /** prepare 后的缩略图状态,供 apply / sliceupload 两个阶段使用。 */
-export interface PreparedThumbnail {
+export interface PreparedThumbnail extends FlashUploadIndex {
   nt: OidbNative;
   pid: number;
   filesetUuid: string;
@@ -39,7 +39,6 @@ export interface PreparedThumbnail {
   formatCode: number;
   /** null 表示秒传命中(无需实际 sliceupload)。 */
   rkey: string | null;
-  fileId: string;
   fileUuid: string;
   fileName: string;
   fileSize: number;
@@ -55,7 +54,7 @@ export interface PreparedThumbnail {
   filesetRef: Uint8Array | null;
 }
 
-/** 阶段1:读取并校验 PNG / JPEG,prepare 拿 rkey + 构造 fileId。 */
+/** 阶段1:读取并校验 PNG / JPEG,prepare 取上传参数和文件索引。 */
 export async function prepareThumbnail(
   nt: OidbNative,
   pid: number,
@@ -79,7 +78,7 @@ export async function prepareThumbnail(
   const fileName = source ? `${hashes.md5Hex}.jpg` : `${randomUUID().slice(0, 8)}_one.${thumbType}`;
   const fileSize = thumbBytes.length;
 
-  const rkey = await PrepareUpload.invoke(nt, pid, {
+  const upload = await PrepareUpload.invoke(nt, pid, {
     filesetUuid,
     fileUuid,
     fileName,
@@ -99,8 +98,7 @@ export async function prepareThumbnail(
     fileIndex,
     thumbType,
     formatCode,
-    rkey,
-    fileId: buildFileId(hashes.sha1, fileSize, appid),
+    ...upload,
     fileUuid,
     fileName,
     fileSize,
@@ -122,6 +120,9 @@ export async function applyThumbnail(thumb: PreparedThumbnail): Promise<void> {
     filesetUuid: thumb.filesetUuid,
     fileUuid: thumb.fileUuid,
     fileId: thumb.fileId,
+    uploadTime: thumb.uploadTime,
+    ttl: thumb.ttl,
+    storeId: thumb.storeId,
     fileName: thumb.fileName,
     fileSize: thumb.fileSize,
     md5: thumb.md5Hex,

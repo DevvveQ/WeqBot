@@ -3,6 +3,7 @@
 // errorCode=0，0x93d7 还须检查业务体逐目标结果。force:true 对应 pb_optional(0 值也上 wire)。
 
 import { message } from '../../protobuf';
+import { NTV2_UPLOAD_RESP_BODY } from '../../highway/ntv2-schemas';
 
 /** 空占位 message(Uploader.f4 / CommitInfo.f4 / f24 等)。 */
 export const FLASH_EMPTY = message([]);
@@ -178,10 +179,10 @@ export const FLASH_PREPARE_UPLOAD_REQ = message([
 
 export const FLASH_PREPARE_UPLOAD_RESP = message([
   { name: 'head', tag: 1, type: FLASH_APPLY_HEAD_RESP },
-  { name: 'rkeyWrap', tag: 2, type: FLASH_RKEY_WRAP },
+  { name: 'upload', tag: 2, type: NTV2_UPLOAD_RESP_BODY },
 ]);
 
-/** wrapper.f2 fileId — 客户端构造的 protobuf,base64url 编码。 */
+/** 旧版 fileId 样本结构。实际上传原样传递服务端返回的索引。 */
 export const FLASH_FILE_ID = message([
   { name: 'sha1', tag: 2, type: 'bytes' },
   { name: 'fileSize', tag: 3, type: 'uint32' },

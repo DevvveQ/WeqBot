@@ -1,5 +1,5 @@
 // OIDB 0x12a9_103 — apply-upload(注册 fileId)。抓包时序在主文件上传之后、缩略图 sliceupload 之前。
-// uinForm=true。带 MD5 + 客户端构造的 fileId。响应无 rkey(rkey 来自 sub=100)。
+// uinForm=true。带 MD5 和 prepare 返回的 fileId。响应无 rkey(rkey 来自 sub=100)。
 //
 // 响应 payload(f12) 的 f1 是服务端**规范化**后的 filesetWrap 原始子消息字节；
 // 之后每片 sliceupload 的 f107.f101 必须原样回传它(缩略图会补 f5/f7,f8=空、
@@ -9,12 +9,12 @@ import { invokeOidb, type OidbSpec } from '../invoke';
 import type { OidbNative } from '../../transport';
 import { FLASH_FILE_ID_TTL_SECONDS, FLASH_FILE_ID_TTL_THUMB_SECONDS } from './file-id';
 import { FLASH_APPLY_UPLOAD_REQ, FLASH_APPLY_UPLOAD_RESP } from './schemas';
+import type { FlashUploadIndex } from './prepare-upload';
 import { nextUploadSeq } from './upload-seq';
 
-export interface ApplyUploadParams {
+export interface ApplyUploadParams extends FlashUploadIndex {
   filesetUuid: string;
   fileUuid: string;
-  fileId: string;
   fileName: string;
   fileSize: number;
   /** 32 hex。 */
@@ -65,9 +65,9 @@ export namespace ApplyUpload {
             field9: isJpg ? 0 : 1,
           },
           fileId: p.fileId,
-          field3: 1,
-          field4: Math.floor(Date.now() / 1000),
-          field5: isThumb ? FLASH_FILE_ID_TTL_THUMB_SECONDS : FLASH_FILE_ID_TTL_SECONDS,
+          field3: p.storeId ?? 1,
+          field4: p.uploadTime ?? Math.floor(Date.now() / 1000),
+          field5: p.ttl ?? (isThumb ? FLASH_FILE_ID_TTL_THUMB_SECONDS : FLASH_FILE_ID_TTL_SECONDS),
           field6: 0,
         },
         flag2: { field1: 2 },

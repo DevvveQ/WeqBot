@@ -1,11 +1,19 @@
 // OIDB 0x12a9_100 — prepare-upload(大文件分片上传前申请 sliceupload rkey)。
 // sub=100,uinForm=true。sub=100 的 payload 在 f2(sub=103 在 f12),结构完全不同。
-// 响应 f2.f1 是 sliceupload rkey;秒传(文件已在服务端)时 f1 缺失,deserialize 返回 null。
+// 响应 f2.f1 是分片上传参数，秒传时可缺省。两条路径都需要 f2.f6 的服务端索引。
 
-import { invokeOidb, type OidbSpec } from '../invoke';
+import { invokeOidb } from '../invoke';
+import type { Ntv2UploadResp } from '../../highway/ntv2-schemas';
 import type { OidbNative } from '../../transport';
 import { FLASH_PREPARE_UPLOAD_REQ, FLASH_PREPARE_UPLOAD_RESP } from './schemas';
 import { nextUploadSeq } from './upload-seq';
+
+export interface FlashUploadIndex {
+  fileId: string;
+  uploadTime?: number;
+  ttl?: number;
+  storeId?: number;
+}
 
 export interface PrepareUploadParams {
   filesetUuid: string;
@@ -97,16 +105,22 @@ export namespace PrepareUpload {
     };
   };
 
-  export const deserialize = (body: Record<string, unknown>): string | null => {
-    // sub=100 响应 f2={f1:rkey}(正常上传)。秒传时 f2 无 f1,返回 null 跳过 sliceupload。
-    const rkey = (body.rkeyWrap as Record<string, unknown> | undefined)?.rkey;
-    return typeof rkey === 'string' && rkey ? rkey : null;
+  // 每个上传对象都有独立的服务端索引。秒传时只省略上传参数，仍要原样传递索引。
+  export const deserialize = (
+    body: Record<string, unknown>,
+  ): FlashUploadIndex & { rkey: string | null } => {
+    const upload = body.upload as Ntv2UploadResp | undefined;
+    const index = upload?.msgInfo?.msgInfoBody?.[0]?.index;
+    if (!index?.fileUuid) throw new Error('闪传未返回文件索引，无法登记文件。');
+    return {
+      rkey: upload?.uKey || null,
+      fileId: index.fileUuid,
+      ...(typeof index.uploadTime === 'number' ? { uploadTime: index.uploadTime } : {}),
+      ...(typeof index.ttl === 'number' ? { ttl: index.ttl } : {}),
+      ...(typeof index.storeId === 'number' ? { storeId: index.storeId } : {}),
+    };
   };
 
-  export const invoke = (
-    nt: OidbNative,
-    pid: number,
-    params: PrepareUploadParams,
-  ): Promise<string | null> =>
-    invokeOidb(nt, pid, PrepareUpload as OidbSpec<PrepareUploadParams, string | null>, params);
+  export const invoke = (nt: OidbNative, pid: number, params: PrepareUploadParams) =>
+    invokeOidb(nt, pid, PrepareUpload, params);
 }
