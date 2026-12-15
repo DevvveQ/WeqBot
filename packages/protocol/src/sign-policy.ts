@@ -311,6 +311,8 @@ export const UNCONFIRMED_SIGN_COMMANDS: Readonly<Record<string, string>> = {
   'QzoneV4Service.trpc.qzone.feeds_reader.FeedsReader.GetFeedDetail':
     '空间 V4 详情：仅 macOS QQ 实测可用，未逐平台确认签名要求',
   'Groupeffect.commop': '入群特效查询：Linux 实测不签名可用，其他平台尚未确认',
+  'OidbSvcTrpcTcp.0x9130_0':
+    '非好友备注列表拉取：与 0x912e_0 / 0x912f_0 同属 StrangerRemark 族，各平台签名策略待实测确认',
 };
 
 /** 表里出现过的 wire 命令。 */

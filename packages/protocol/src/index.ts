@@ -194,8 +194,20 @@ export {
   type ReadReportParams,
   type ReadReportTarget,
 } from './msg/report-read';
-export { SetFriendRemark, ClearFriendRemark } from './oidb/set-friend-remark';
-export type { SetFriendRemarkParams } from './oidb/set-friend-remark';
+export {
+  SetFriendRemark,
+  ClearFriendRemark,
+  FetchStrangerRemarks,
+  REMARK_SCENE,
+} from './oidb/set-friend-remark';
+export type {
+  SetFriendRemarkParams,
+  RemarkScene,
+  RemarkSign,
+  StrangerRemarkItem,
+  FetchStrangerRemarksParams,
+  FetchStrangerRemarksPage,
+} from './oidb/set-friend-remark';
 export { SetGroupRemark } from './oidb/set-group-remark';
 export type { SetGroupRemarkParams } from './oidb/set-group-remark';
 export { SetFriendCategory } from './oidb/set-friend-category';
