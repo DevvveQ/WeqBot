@@ -725,6 +725,8 @@ function buildFaceElem(element: SendFaceElement): Record<string, unknown> {
     const sticker = element.superSticker;
     const packId = requireNonEmpty(sticker.packId, 'superSticker.packId', 'face');
     const stickerId = requireNonEmpty(sticker.stickerId, 'superSticker.stickerId', 'face');
+    // 内外层共用目录类型，缺省为 1。接龙表情（如「英雄集结」）两处都填 3。
+    const stickerType = sticker.stickerType ?? 1;
     return {
       commonElem: {
         serviceType: 37,
@@ -735,7 +737,7 @@ function buildFaceElem(element: SendFaceElement): Record<string, unknown> {
           sourceType: sticker.sourceType ?? 1,
           // stickerType（目录 81215 / SnowLuma 的 aniStickerType）：真机抓包里
           // faceId 324 是 1。**不能缺**：少了收端不认 svc37，退化成内联小表情。
-          stickerType: sticker.stickerType ?? 1,
+          stickerType,
           // 指定结果（骰子点数等）来自收侧 innerId；缺省留空，QQ 会显式写 `32 00`
           // （schema 里这个字段是 force 的），服务端据此随机。
           resultId: sticker.resultId ?? '',
@@ -744,7 +746,7 @@ function buildFaceElem(element: SendFaceElement): Record<string, unknown> {
           text: sticker.text ?? element.faceText,
           randomType: sticker.randomType ?? 1,
         }),
-        businessType: 1,
+        businessType: stickerType,
       },
     };
   }
