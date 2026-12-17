@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { copyForwardFile, publishForwardedFile } from '../src/file/file-forward';
+import { buildForwardNodeBody } from '../src/msg/send-forward';
 import { decode, message } from '../src/protobuf';
 
 const source = { fileId: 'old', fileName: 'a.txt', fileSize: 17 };
@@ -139,4 +140,32 @@ test('cross-conversation copies use the destination group or the destination UID
     { userUid: 'u_other' },
   );
   assert.equal(toPrivate.fileId, 'new');
+});
+
+test('forward checks cancellation before preparing node media', async () => {
+  const nt = {
+    sendPacket: async () => {
+      throw new Error('unexpected packet');
+    },
+    sendOidbPacket: async () => {
+      throw new Error('unexpected oidb');
+    },
+  };
+  await assert.rejects(
+    buildForwardNodeBody(
+      { elements: [{ kind: 'image', source: new Uint8Array([1]) }] },
+      {
+        nt,
+        pid: 1,
+        selfUin: 10001,
+        selfUid: 'u_self',
+        scene: 'group',
+        groupId: 123,
+        beforeSend: () => {
+          throw new Error('cancelled');
+        },
+      },
+    ),
+    /cancelled/,
+  );
 });

@@ -154,6 +154,7 @@ export interface SendForwardParams {
   settings?: LongMsgSettingsInput;
   /** 诊断日志（媒体上传阶段用）。 */
   log?: (message: string) => void;
+  beforeSend?: () => void;
 }
 
 /** 嵌套层最大深度（含最外层），防止调用方构造出无限递归。 */
@@ -348,6 +349,7 @@ async function buildGroupFileForwardElem(
       filePath: forwardFilePath(element),
       selfUin: ctx.selfUin,
       publish: false,
+      beforeSend: ctx.beforeSend,
       ...(element.fileName ? { fileName: element.fileName } : {}),
       ...(ctx.log ? { log: ctx.log } : {}),
     }));
@@ -400,6 +402,7 @@ async function buildC2cFileForwardContent(
     filePath: forwardFilePath(element),
     selfUin: ctx.selfUin,
     send: false,
+    beforeSend: ctx.beforeSend,
     ...(element.fileName ? { fileName: element.fileName } : {}),
     ...(ctx.log ? { log: ctx.log } : {}),
   });
@@ -445,6 +448,7 @@ export interface ForwardEncodeContext {
   /** 群临时会话对方 QQ 号（可选，内嵌本地文件上传时透传）。 */
   peerUin?: number;
   log?: (message: string) => void;
+  beforeSend?: () => void;
 }
 
 function randomUint32(): number {
@@ -461,6 +465,7 @@ async function buildNodeElems(
   node: ForwardNode,
   ctx: ForwardEncodeContext,
 ): Promise<{ elems: Record<string, unknown>[]; msgContent?: Uint8Array }> {
+  ctx.beforeSend?.();
   const dress = node.dress;
   if (!Array.isArray(node.elements) || node.elements.length === 0) {
     throw new Error('合并转发节点至少要有一个元素');
@@ -500,6 +505,7 @@ async function buildNodeElems(
           ...(userUid ? { userUid } : {}),
           ...(ctx.selfUid ? { selfUid: ctx.selfUid } : {}),
           ...(ctx.log ? { log: ctx.log } : {}),
+          ...(ctx.beforeSend ? { onUploadProgress: () => ctx.beforeSend?.() } : {}),
         })),
       );
     }
@@ -863,6 +869,7 @@ export async function sendForward(
     ...(userUid ? { userUid } : {}),
     ...(params.peerUin !== undefined ? { peerUin: params.peerUin } : {}),
     ...(params.log ? { log: params.log } : {}),
+    ...(params.beforeSend ? { beforeSend: params.beforeSend } : {}),
   };
 
   const levels: ForwardLevel[] = [];
