@@ -305,6 +305,8 @@ export const SIGN_RULES = {
  * （`sendPacket` 每次查表都会走它）。
  */
 export const UNCONFIRMED_SIGN_COMMANDS: Readonly<Record<string, string>> = {
+  'StatSvc.SetBusinessInfo': '手机 QQ 天气状态抓包，桌面各平台签名要求待实测',
+  'StatSvc.SyncBusinessInfo': '手机 QQ 电量更新抓包，桌面各平台签名要求待实测',
   'trpc.qq_sports.user_server.CommInfo.SsoUserStep':
     'Windows 自建 SSO 会话不签名查询成功，其他平台签名策略待测',
   'yundong_report.steps': 'Windows 自建 SSO 会话不签名上报返回 code=0，其他平台签名策略待测',

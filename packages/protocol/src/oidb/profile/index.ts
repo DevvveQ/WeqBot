@@ -13,6 +13,14 @@ export type { UserDressUsingItem, UserDressUsingResult } from './get-user-dress-
 export { GetQqShowUrl } from './get-qq-show-url';
 export type { QqShowInfo } from './get-qq-show-url';
 export { GetProfileLike } from './get-profile-like';
+export {
+  BATTERY_STATUS,
+  WEATHER_STATUS,
+  SetBusinessInfo,
+  SyncBusinessInfo,
+  type BatteryStatusDetails,
+  type WeatherStatusDetails,
+} from './status-business';
 export type { LikeInfo, LikeUserInfo, InteractionCounts } from './get-profile-like';
 export {
   SetOnlineStatus,
