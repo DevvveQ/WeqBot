@@ -136,6 +136,7 @@ export const TEXT_ELEM: ProtoMessage = message([
  * field 9 是被 @ 目标的 uid（其余字段仅为占位 / 发信人信息，未验证语义）。
  */
 export const TEXT_PB_RESERVE: ProtoMessage = message([
+  f('fallbackText', 1, 'string'),
   f('subType', 3, 'uint32'),
   f('fromUin', 4, 'uint32'),
   f('field5', 5, 'uint32'),

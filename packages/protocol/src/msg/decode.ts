@@ -239,6 +239,29 @@ function liftEmojiBounceElem(pb: {
   };
 }
 
+// 超级表情后可能附带同名文本，只有 pbReserve.1 同时带对应升级提示才隐藏。
+function isSuperFaceFallback(
+  text: Record<string, unknown>,
+  previous: Record<string, unknown> | undefined,
+): boolean {
+  if (
+    previous?.kind !== 'face' ||
+    previous.subType !== 3 ||
+    previous.superEmojiFlag1 !== 1 ||
+    typeof text.str !== 'string' ||
+    !text.str.startsWith('/') ||
+    text.str !== previous.faceText ||
+    !(text.pbReserve instanceof Uint8Array)
+  )
+    return false;
+  try {
+    const reserve = decode(TEXT_PB_RESERVE, text.pbReserve);
+    return reserve.fallbackText === `[${text.str.slice(1)}]请使用最新版手机QQ体验新功能`;
+  } catch {
+    return false;
+  }
+}
+
 /** 只隐藏紧跟在对应结构化元素之后的兼容文案。 */
 function isTrailingFallback(
   element: Record<string, unknown>,
@@ -863,6 +886,7 @@ function liftElemList(
     const text = elem.text as Record<string, unknown> | undefined;
     if (text) {
       const marker = atMarkerOf(text.pbReserve);
+      if (!marker && elems[i - 1]?.commonElem && isSuperFaceFallback(text, lifted.at(-1))) continue;
       if (marker && !('uin' in marker) && atUidsWithUin.has(marker.uid)) continue;
     }
     const customFace = elem.customFace as Record<string, unknown> | undefined;

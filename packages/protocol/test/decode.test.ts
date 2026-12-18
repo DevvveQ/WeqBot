@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeMessage } from '../src/msg/decode';
 import {
+  FACE_COMMON_PB,
+  FACE_ELEM,
   MARKDOWN_COMMON_PB,
   PIC_COMMON_PB,
   PUSH_MSG_BODY,
@@ -299,4 +301,32 @@ test('闪传接收保留独立的封面 URL 和文件集身份', () => {
     wrapGroupBody([{ commonElem: { serviceType: 45, businessType: 0, pbElem } }]),
   );
   assert.deepEqual(decoded.elements[0]?.flashTransferInfo, flashTransferInfo);
+});
+
+test('超级表情去掉紧邻的升级提示，保留手打同名文字与普通表情', () => {
+  const str = '/休假了';
+  const face = { faceId: 497, faceText: str, superEmojiFlag1: 1 };
+  const sticker = { commonElem: { serviceType: 37, pbElem: encode(FACE_ELEM, face) } };
+  const pbReserve = encode(TEXT_PB_RESERVE, {
+    fallbackText: '[休假了]请使用最新版手机QQ体验新功能',
+  });
+  const fallback = { text: { str, pbReserve } };
+  const plain = { text: { str } };
+  const decoded = (elems: Record<string, unknown>[]) =>
+    decodeMessage(wrapGroupBody(elems)).elements;
+  assert.deepEqual(decoded([sticker, fallback]), [{ kind: 'face', subType: 3, ...face }]);
+  assert.equal(decoded([sticker, plain]).length, 2);
+  assert.equal(decoded([sticker, plain, fallback]).length, 3);
+  assert.equal(decoded([sticker, { text: { str: '正文', pbReserve } }]).length, 2);
+  const normal = { faceId: 264, faceText: '/捂脸' };
+  assert.deepEqual(
+    decoded([
+      { text: { str: 'dq吗' } },
+      { commonElem: { serviceType: 33, pbElem: encode(FACE_COMMON_PB, normal) } },
+    ]),
+    [
+      { kind: 'text', textContent: 'dq吗' },
+      { kind: 'face', subType: 2, ...normal },
+    ],
+  );
 });
