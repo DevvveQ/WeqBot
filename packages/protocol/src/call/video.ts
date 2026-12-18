@@ -218,17 +218,19 @@ export function parseVideoRtpHeader(payload: Uint8Array): VideoRtpHeader | null 
   // 实测冗余数不会超过 3；超了说明这不是视频包。
   if (multiFrameFec > 3) return null;
 
-  const extVal = extFecByte & 0x1f;
+  // 抓包中的重传片仅把 0x0b 改为 0x1b，仍携带同一条扩展。
+  const rawExt = extFecByte & 0x1f;
+  const extVal = rawExt === 0x1b ? 0x0b : rawExt;
   // 低 5 位在 11..20 之间表示「有 (值 - 10) 条扩展」。
   const extCount = extVal >= 11 && extVal <= 20 ? extVal - 10 : 0;
 
   const extensions: VideoExtension[] = [];
   let off = EXT_OFFSET;
   for (let i = 0; i < extCount; i++) {
-    if (off >= payload.length) break;
+    if (off >= payload.length) return null;
     const len = payload[off]!;
     // len 含它自己那 1 字节；0 或越界说明扩展段坏了，就此打住。
-    if (len < 2 || off + len > payload.length) break;
+    if (len < 2 || off + len > payload.length) return null;
     extensions.push({
       type: payload[off + 1]!,
       data: payload.subarray(off + 2, off + len),
@@ -390,13 +392,27 @@ export function videoFrameHeader(index: number): { gidx: number; fidx: number } 
 function assemble(slot: PendingFrame): VideoFrame {
   let total = 0;
   for (let i = 0; i < slot.totalPkg; i++) total += slot.parts.get(i)?.length ?? 0;
-  const frameData = new Uint8Array(total);
+  const assembled = new Uint8Array(total);
   let off = 0;
   for (let i = 0; i < slot.totalPkg; i++) {
     const part = slot.parts.get(i);
     if (!part) continue;
-    frameData.set(part, off);
+    assembled.set(part, off);
     off += part.length;
+  }
+
+  // 仅移除已验证的零填充，兼容旧发送端写错长度的帧。
+  let frameData = assembled;
+  if (total >= VIDEO_SUBHEADER_LEN && assembled[0] === VIDEO_SUBHEADER_LEN) {
+    const padding = new DataView(assembled.buffer).getUint32(16, true);
+    if (
+      padding > 0 &&
+      padding < slot.totalPkg &&
+      padding < total - VIDEO_SUBHEADER_LEN &&
+      assembled.subarray(total - padding).every((byte) => byte === 0)
+    ) {
+      frameData = assembled.subarray(0, total - padding);
+    }
   }
 
   // 首字节就是 sub-header 长度（实测 20）；异常时退回 0，让调用方拿到完整数据。
@@ -591,12 +607,7 @@ function writeU32le(buf: Uint8Array, off: number, value: number): void {
   buf[off + 3] = (value >>> 24) & 0xff;
 }
 
-/**
- * 一帧会被切成几片。
- *
- * 发送侧要提前把片数写进 sub-header `[16:20]`，所以单独抽出来；`buildVideoPackets`
- * 内部也用它，两边不会漂移。
- */
+/** 按含子头的帧长计算数据分片数。 */
 export function videoPacketCount(frameBytes: number, maxPayload = 1200): number {
   // `maxPayload` 是**单个 UDP 包的总长上限**，每片都要扣掉外层头 + RTP 头 + 扩展。
   const maxPacket = Math.max(64, maxPayload);
@@ -612,7 +623,7 @@ export function videoPacketCount(frameBytes: number, maxPayload = 1200): number 
  * 分片规则按实测：
  *
  * - 单个 UDP 包总长不超过 `maxPayload`（默认 1200，留出 IPv6 / UDP 头余量）；
- * - **整帧等分**：`chunkSize = ceil(len / total)`，末片自然短；
+ * - **整帧等分**：`chunkSize = ceil(len / total)`，末片补零至等长；
  * - **`seq` 每片 +1**（真实抓包里 21 秒连续 0…717，不分帧重置）；
  * - **外层 `tick` 帧内恒定**，每帧换一次。
  *
@@ -667,7 +678,6 @@ export function buildVideoPackets(params: {
   const fidx = params.fidx ?? header.fidx;
   const subType = params.subType ?? VideoSubType.max;
   const totalPkg = videoPacketCount(params.frameData.length, params.maxPayload);
-  // 等分：末片自然短。真实客户端的末片不带 0 填充（填充语义未经证实，不补）。
   const chunkSize = Math.max(1, Math.ceil(params.frameData.length / totalPkg));
 
   // 关键帧的分片带校验片。权威客户端的两档实测：`total=1` 的关键帧 `tfec=0`
@@ -687,11 +697,12 @@ export function buildVideoPackets(params: {
     const start = i * chunkSize;
     const end = Math.min(start + chunkSize, params.frameData.length);
     const chunk = params.frameData.subarray(start, end);
-    // 带 FEC 时**数据片也要补齐到等长**：QQ 抓包里 5 片全是 496 B，末片没有
-    // 短片（不加 FEC 时仍是末片自然短，那是实测的普通帧形态）。
-    if (useFec && chunk.length < chunkSize) {
+    // 校验计算必须覆盖最终子头。只复制需要改写的分片，保留调用方原始帧。
+    const hasHeader = i === 0 && chunk.length >= VIDEO_SUBHEADER_LEN && chunk[0] === VIDEO_SUBHEADER_LEN;
+    if (hasHeader || chunk.length < chunkSize) {
       const padded = new Uint8Array(chunkSize);
       padded.set(chunk);
+      if (hasHeader) writeU32le(padded, 16, totalPkg * chunkSize - params.frameData.length);
       chunks.push(padded);
     } else {
       chunks.push(chunk);
@@ -786,13 +797,10 @@ export const VIDEO_SUBHEADER_LEN = 20;
  * [6:8]    帧质量 + 码率档     = GetVideoFrameQuality() 的 16 位返回值
  * [8:12]   帧时间戳（见上表，随方向变）
  * [12:16]  对端最新 PTS（c2s）/ 0（s2c）
- * [16:20]  未还原（实测 0–8 的小整数，**与分片数无关**）
+ * [16:20]  末片补零字节数（小端 uint32）
  * ```
  *
- * `[16:20]` 逐帧实测（2026-10-25 抓包，52 帧全量）：`totalPkg` 分别是
- * 4/4/4/3/6/5/6/6/7/9/8/10 时，该字段是 2/0/3/0/0/1/4/0/4/0/3/8 —— 既不是
- * `totalPkg - 1`，也不是帧内分片计数。目前填 `totalPkg - 1` 只是占位，未证实
- * 对端会读它。真要排查「对端不认我们的画面」时，这里是第一顺位可疑字段。
+ * 分片时先填入实际补零长度，再计算校验片。
  *
  * `[6:8]` 来自 `VideoPacketWriter::PackRTPEx`：
  *
@@ -823,15 +831,6 @@ export function buildVideoSubHeader(params: {
   peerVideoBase?: number;
   /** `[6:8]`：`{ hi, lo }` 分别写进 `[6]` 和 `[7]`。缺省时填 0。 */
   quality?: VideoFrameQuality;
-  /**
-   * `[16:20]`：语义未还原，实测是 `0 .. totalPkg-1` 里的一个值。
-   *
-   * 逐帧统计（2026-10-26 抓包，双向 335 帧）：`totalPkg=1` 时恒 0；
-   * `totalPkg=2/3/4/5` 时取值覆盖 `0..totalPkg-1`，且**不是** `totalPkg-1`
-   * （早先这么填是错的）。看起来像「帧内第几个分片携带了某个标记」，具体
-   * 规则未确认。这里用随机值对齐分布，缺省 0。
-   */
-  fragment?: number;
 }): Uint8Array {
   const out = new Uint8Array(VIDEO_SUBHEADER_LEN);
   out[0] = VIDEO_SUBHEADER_LEN;
@@ -843,12 +842,7 @@ export function buildVideoSubHeader(params: {
   out[7] = (params.quality?.frameQuality ?? 0) & 0xff;
   writeU32be(out, 8, params.timestampMs >>> 0);
   if (params.direction === 'c2s') writeU32be(out, 12, (params.peerVideoBase ?? 0) >>> 0);
-  // [16:20] 小端。
-  const frag = (params.fragment ?? 0) >>> 0;
-  out[16] = frag & 0xff;
-  out[17] = (frag >>> 8) & 0xff;
-  out[18] = (frag >>> 16) & 0xff;
-  out[19] = (frag >>> 24) & 0xff;
+  // [16:20] 由 buildVideoPackets 分片时填写末尾补零字节数。
   return out;
 }
 
