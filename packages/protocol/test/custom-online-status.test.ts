@@ -14,7 +14,7 @@ const cred: WebCredential = { uin: '10001', skey: 'synthetic-skey', pskey: 'synt
 test('自定义设备名称请求使用 vip.qq.com 的 p_skey 计算 g_tk', () => {
   const { url, body } = buildSetCustomDeviceNameRequest(
     cred,
-    { uin: '10001', deviceName: '  iPhone 15 Pro  ' },
+    { uin: '10001', description: '  喵喵喵  ', modelShow: '  iPhone 15 Pro  ' },
     1797536679669,
   );
   const parsed = new URL(url);
@@ -41,8 +41,8 @@ test('自定义设备名称请求使用 vip.qq.com 的 p_skey 计算 g_tk', () =
   assert.equal(args.iAppType, 3);
   assert.equal(args.lUin, 10001);
   assert.equal(args.bShowInfo, true);
-  assert.equal(args.sDesc, 'iPhone 15 Pro');
-  assert.equal(args.sModelShow, 'Android');
+  assert.equal(args.sDesc, '喵喵喵');
+  assert.equal(args.sModelShow, 'iPhone 15 Pro');
   assert.equal(args.sIMei, deviceIdForUin('10001'));
   assert.match(String(args.sDeviceInfo), /^i=[0-9a-f]{32}&/);
 });
@@ -61,11 +61,33 @@ test('服务端回执 ret 与 rsp.iRet 都能识别成功和失败', () => {
     parseSetCustomDeviceNameResponse({ ret: 0, msg: '', data: { rsp: { iRet: 0, sMsg: '' } } }),
   );
   assert.throws(
-    () => parseSetCustomDeviceNameResponse({ ret: 0, data: { rsp: { iRet: 1001, sMsg: '需要 SVIP' } } }),
+    () =>
+      parseSetCustomDeviceNameResponse({
+        ret: 0,
+        data: { rsp: { iRet: 1001, sMsg: '需要 SVIP' } },
+      }),
     /需要 SVIP/,
   );
   assert.throws(
     () => parseSetCustomDeviceNameResponse({ ret: -3000, msg: '票据失效' }),
     (error: unknown) => error instanceof WebAuthError && error.code === -3000,
   );
+});
+
+test('两层回执只接受明确的成功码', () => {
+  assert.doesNotThrow(() =>
+    parseSetCustomDeviceNameResponse({ ret: '0', data: { rsp: { iRet: '0' } } }),
+  );
+  assert.throws(() => parseSetCustomDeviceNameResponse(null), /回执异常/);
+  assert.throws(() => parseSetCustomDeviceNameResponse({ ret: 0 }), /回执异常/);
+  for (const code of [undefined, null, false, '', ' ', [], '0x0', NaN, 'err']) {
+    assert.throws(
+      () => parseSetCustomDeviceNameResponse({ ret: code, data: { rsp: { iRet: 0 } } }),
+      /回执异常/,
+    );
+    assert.throws(
+      () => parseSetCustomDeviceNameResponse({ ret: 0, data: { rsp: { iRet: code } } }),
+      /回执异常/,
+    );
+  }
 });

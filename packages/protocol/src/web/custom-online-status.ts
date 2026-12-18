@@ -25,8 +25,10 @@ export const CUSTOM_DEVICE_NAME_MAX_LENGTH = 32;
 export interface SetCustomDeviceNameParams {
   /** 裸 QQ 号（不带 `o` 前缀），写入 `lUin`。 */
   uin: string;
-  /** 自定义设备名称，写入 `sDesc`。 */
-  deviceName: string;
+  /** 自定义描述，写入 `sDesc`。 */
+  description: string;
+  /** 展示机型，写入 sModelShow。 */
+  modelShow: string;
 }
 
 interface RawResponse {
@@ -80,11 +82,11 @@ function deviceInfo(deviceId: string): string {
   ].join('&');
 }
 
-export function normalizeDeviceName(value: string): string {
+export function normalizeDeviceName(value: string, label = '自定义描述'): string {
   const name = value.trim();
-  if (!name) throw new Error('自定义设备名称不能为空。');
+  if (!name) throw new Error(`${label}不能为空。`);
   if (Array.from(name).length > CUSTOM_DEVICE_NAME_MAX_LENGTH) {
-    throw new Error(`自定义设备名称不能超过 ${CUSTOM_DEVICE_NAME_MAX_LENGTH} 个字。`);
+    throw new Error(`${label}不能超过 ${CUSTOM_DEVICE_NAME_MAX_LENGTH} 个字。`);
   }
   return name;
 }
@@ -97,7 +99,8 @@ export function buildSetCustomDeviceNameRequest(
 ): { url: string; body: Record<string, unknown> } {
   const uin = params.uin.trim();
   if (!/^[1-9]\d{4,19}$/.test(uin)) throw new Error('QQ 号不合法。');
-  const deviceName = normalizeDeviceName(params.deviceName);
+  const description = normalizeDeviceName(params.description);
+  const modelShow = normalizeDeviceName(params.modelShow, '展示机型');
   const deviceId = deviceIdForUin(uin);
   const query = new URLSearchParams({
     srfname: `${SERVICES_NAME}.${CMD}`,
@@ -121,30 +124,32 @@ export function buildSetCustomDeviceNameRequest(
           sManu: 'Xiaomi',
           lUin: Number(uin),
           bShowInfo: true,
-          sDesc: deviceName,
-          sModelShow: 'Android',
+          sDesc: description,
+          sModelShow: modelShow,
         },
       ],
     },
   };
 }
 
-/** 解析服务端回执；票据失效率 `WebAuthError`，其余非零业务码抛普通错误。 */
+function checkResult(code: unknown, message: unknown) {
+  const value = typeof code === 'string' && /^-?\d+$/.test(code) ? Number(code) : code;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+    throw new Error('设备设置回执异常，请在 QQ 中核对展示效果。');
+  }
+  if (value === 0) return;
+  const reason = typeof message === 'string' ? message.trim() : '';
+  const detail = reason || '设备设置失败（' + value + '）';
+  if (AUTH_CODES.has(value)) throw new WebAuthError('登录态失效：' + detail, value);
+  throw new Error(detail);
+}
+
+/** 外层请求和内层业务都明确成功才接受回执。 */
 export function parseSetCustomDeviceNameResponse(response: unknown): void {
-  const data = typeof response === 'object' && response !== null ? (response as RawResponse) : {};
-  const ret = Number(data.ret ?? 0);
-  if (Number.isFinite(ret) && ret !== 0) {
-    const message = data.msg?.trim() || `设置自定义设备名称失败（${ret}）`;
-    if (AUTH_CODES.has(ret)) throw new WebAuthError(`登录态失效：${message}`, ret);
-    throw new Error(message);
-  }
-  const rsp = data.data?.rsp;
-  const iRet = Number(rsp?.iRet ?? 0);
-  if (Number.isFinite(iRet) && iRet !== 0) {
-    const message = rsp?.sMsg?.trim() || `设置自定义设备名称失败（${iRet}）`;
-    if (AUTH_CODES.has(iRet)) throw new WebAuthError(`登录态失效：${message}`, iRet);
-    throw new Error(message);
-  }
+  const data = response as RawResponse | null;
+  checkResult(data?.ret, data?.msg);
+  const rsp = data?.data?.rsp;
+  checkResult(rsp?.iRet, rsp?.sMsg);
 }
 
 /** 设置自定义在线设备名称。`cred` 必须是 `vip.qq.com` 域的凭证。 */
