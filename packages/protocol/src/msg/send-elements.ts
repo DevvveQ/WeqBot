@@ -478,7 +478,7 @@ export interface SendRecordElement {
   fingerprint?: MediaFingerprint;
 }
 
-/** 视频：上传后拼成 `commonElem(serviceType=48, businessType=21)`（两个子文件）。 */
+/** 视频：上传后拼成 commonElem，serviceType=48，私聊 businessType=11，群聊为 21。 */
 export interface SendVideoElement {
   kind: 'video';
   /** 本地路径（流式上传）或内存字节。给 `fingerprint` 时可留空（不读）。 */
@@ -1453,7 +1453,7 @@ export async function buildSendElemsWithMedia(
           : await uploadVideoMsgInfo(ctx.nt, ctx.pid, target, element, {
               ...options,
               // 泡泡消息与普通视频共用整条上传管线，只在最终拼元素时换
-              // businessType(21→14) 并补 extBizInfo.bubble。
+              // businessType 为 14 并补 extBizInfo.bubble。
               ...(element.kind === 'bubbleVideo' ? { bubble: true } : {}),
               ...(element.kind === 'bubbleVideo' && element.templateName
                 ? { bubbleTemplate: element.templateName }

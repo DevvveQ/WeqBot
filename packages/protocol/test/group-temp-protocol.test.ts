@@ -118,7 +118,7 @@ test('NTV2 私聊语音/视频下载在群临时会话携带 C2CUserInfo tag 3�
   );
 });
 
-test('群临时会话泡泡视频上传在 0x11e9_100 携带 grpTmp RoutingHead 且生成 businessType=14', async () => {
+function mockVideoUpload() {
   const oidbCalls: Array<{ cmd: number; sub: number; body: Uint8Array }> = [];
   const nt = {
     async sendOidbPacket(_pid: number, cmd: number, sub: number, body: Buffer): Promise<Buffer> {
@@ -142,6 +142,34 @@ test('群临时会话泡泡视频上传在 0x11e9_100 携带 grpTmp RoutingHead 
     },
   };
 
+  return { nt, oidbCalls };
+}
+
+test('普通视频发送包按私聊和群聊选择 commonElem 业务类型', async () => {
+  for (const [target, expected] of [
+    [{ userUin: 10002, userUid: 'u_peer' }, 11],
+    [{ groupId: 654321 }, 21],
+  ] as const) {
+    const { nt } = mockVideoUpload();
+    const built = await buildSendRequestWithMedia({
+      ...target,
+      elements: [{ kind: 'video', source: TINY_MP4, thumb: TINY_PNG, duration: 3 }],
+      media: { nt, pid: 1, uin: 10001 },
+    });
+    const decoded = decode(SEND_MESSAGE_REQUEST, built.bytes) as {
+      messageBody: {
+        richText: { elems: Array<{ commonElem?: { serviceType: number; businessType: number } }> };
+      };
+    };
+    const video = decoded.messageBody.richText.elems.find(
+      (elem) => elem.commonElem?.serviceType === 48,
+    );
+    assert.equal(video?.commonElem?.businessType, expected, built.scene);
+  }
+});
+
+test('群临时会话泡泡视频上传在 0x11e9_100 携带 grpTmp RoutingHead 且生成 businessType=14', async () => {
+  const { nt, oidbCalls } = mockVideoUpload();
   const built = await buildSendRequestWithMedia({
     groupTemp: { groupUin: 654321, toUid: 'u_temp_peer' },
     elements: [

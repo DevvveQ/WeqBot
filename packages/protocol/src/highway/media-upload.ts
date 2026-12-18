@@ -65,10 +65,12 @@ export const VIDEO_THUMB_HIGHWAY_C2C = 1002;
 
 /** `reqHead.scene.businessType`：1 图片 / 2 视频 / 3 语音。 */
 export const MEDIA_BUSINESS_TYPE = { image: 1, video: 2, voice: 3 } as const;
-/** 富媒体消息的 commonElem：serviceType=48，businessType 20/21/22。 */
+/** 富媒体消息的 commonElem，businessType 由媒体类型和会话场景决定。 */
 export const RICH_MEDIA_SERVICE_TYPE = 48;
 export const RICH_MEDIA_BUSINESS_TYPE = {
   image: 20,
+  // 私聊误用群视频的 21 会导致 PbSendMsg 返回 79。
+  privateVideo: 11,
   video: 21,
   /**
    * 泡泡消息：结构与视频完全相同，只有 businessType 换成 14（真机抓包 2026-10-28）。
@@ -923,7 +925,11 @@ export async function uploadVideoMsgInfo(
     bubble ? { bubbleTemplate: options.bubbleTemplate ?? DEFAULT_BUBBLE_TEMPLATE } : {},
   );
   return toResult(upload, msgInfo, {
-    businessType: bubble ? RICH_MEDIA_BUSINESS_TYPE.bubbleVideo : RICH_MEDIA_BUSINESS_TYPE.video,
+    businessType: bubble
+      ? RICH_MEDIA_BUSINESS_TYPE.bubbleVideo
+      : target.isGroup
+        ? RICH_MEDIA_BUSINESS_TYPE.video
+        : RICH_MEDIA_BUSINESS_TYPE.privateVideo,
     fileName,
     fileSize: size,
     md5Hex: videoHashes.md5Hex,
