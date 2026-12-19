@@ -5,7 +5,7 @@ import { decodeMessage, type RawMessageBody } from '../src/msg/decode';
 import { MSG_CONTENT, PUSH_MSG_BODY } from '../src/msg/schemas';
 import { buildSendRequest, buildSendRequestWithMedia } from '../src/msg/send';
 import { buildSendElemsWithMedia } from '../src/msg/send-elements';
-import { ROUTING_HEAD, SEND_MESSAGE_REQUEST } from '../src/msg/send-schemas';
+import { QFACE_EXTRA, ROUTING_HEAD, SEND_MESSAGE_REQUEST } from '../src/msg/send-schemas';
 import { decode, encode } from '../src/protobuf';
 
 test('PbSendMsg 私聊纯文本按 QQ 编码 UID 路由、零值与装扮元素', async () => {
@@ -120,6 +120,51 @@ test('新版小表情与超级表情回读保留编号、外显名称和类型',
     { kind: 'face', faceId: 324, faceText: '/吃糖', subType: 2 },
     { kind: 'face', faceId: 358, faceText: '/骰子', subType: 3, AniStickerId: '33', innerId: '4' },
   ]);
+});
+
+test('四枚分歧超级表情发送目录贴纸 8，并与真实收包字段对齐', () => {
+  const cases = [
+    { faceId: 372, packId: '6', text: '/气呼呼' },
+    { faceId: 374, packId: '6', text: '/波波流泪' },
+    { faceId: 377, packId: '5', text: '/嗨' },
+    { faceId: 378, packId: '5', text: '/企鹅笑哭' },
+  ];
+  const { bytes } = buildSendRequest({
+    groupId: 900001,
+    elements: cases.map(({ faceId, packId, text }) => ({
+      kind: 'face' as const,
+      faceId,
+      superSticker: { packId, stickerId: '8', stickerType: 1, text },
+    })),
+    clientSequence: 5,
+    random: 7,
+  });
+  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody;
+  const elems = (body?.richText?.elems ?? []).filter((elem) => elem.commonElem?.serviceType === 37);
+  assert.equal(elems.length, cases.length);
+  for (const [index, item] of cases.entries()) {
+    const elem = elems[index]!;
+    assert.equal(elem.commonElem?.serviceType, 37);
+    assert.equal(elem.commonElem?.businessType, 1);
+    const payload = decode(QFACE_EXTRA, elem.commonElem!.pbElem!);
+    assert.equal(payload.packId, item.packId);
+    assert.equal(payload.stickerId, '8');
+    assert.equal(payload.qsid, item.faceId);
+    assert.equal(payload.stickerType, 1);
+    assert.equal(payload.text, item.text);
+  }
+  assert.deepEqual(
+    decodeMessage(encode(PUSH_MSG_BODY, { body })).elements.filter((elem) => elem.kind === 'face'),
+    cases.map((item) => ({
+      kind: 'face',
+      faceId: item.faceId,
+      faceText: item.text,
+      subType: 3,
+      AniStickerId: '8',
+      innerId: '',
+      superEmojiFlag1: 1,
+    })),
+  );
 });
 
 test('PbSendMsg group text includes the default dress elements before the text', async () => {
