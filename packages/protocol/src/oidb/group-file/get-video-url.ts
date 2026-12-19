@@ -12,6 +12,47 @@ import type { OidbNative } from '../../transport';
 const GROUP_VIDEO_REQUEST_ID = 3;
 const PRIVATE_VIDEO_REQUEST_ID = 6;
 
+/**
+ * 视频封面（缩略图）的下载节点。
+ *
+ * 封面不是独立文件：它和视频本体一起存在 NTV2 富媒体记录里，是 `commonElem`
+ * `files[1]` 那一个子文件（`body.subType = 100`）。本地库的元素里封面 token 存在
+ * `videoToken`（45510），md5/sha1 分别落在 `channelParams` 与 `videoFlag45421`；
+ * `videoToken` 内层 protobuf 的 tag 4 是 appid（私聊 1414 / 群聊 1416），由服务端
+ * 据此签发对应 rkey。
+ *
+ * 服务端只校验 `info.type=1`（图片）、`subType=100` 和 `fileUuid`，其余字段缺省也
+ * 能返回可用 URL；这里仍把能拿到的元数据带上，尽量贴近真实客户端请求。
+ */
+export interface VideoCoverNodeInput {
+  fileUuid: string;
+  fileName?: string;
+  fileHash?: string;
+  fileSha1?: string;
+  width?: number;
+  height?: number;
+  storeId?: number;
+  uploadTime?: number;
+  ttl?: number;
+}
+
+export function videoCoverNode(cover: VideoCoverNodeInput): MediaIndexNode {
+  if (!cover.fileUuid) throw new Error('video cover fileUuid is required');
+  return {
+    fileUuid: cover.fileUuid,
+    ...(cover.fileName ? { fileName: cover.fileName } : {}),
+    ...(cover.fileHash ? { fileHash: cover.fileHash } : {}),
+    ...(cover.fileSha1 ? { fileSha1: cover.fileSha1 } : {}),
+    ...(cover.width ? { width: cover.width } : {}),
+    ...(cover.height ? { height: cover.height } : {}),
+    ...(cover.storeId !== undefined ? { storeId: cover.storeId } : {}),
+    ...(cover.uploadTime !== undefined ? { uploadTime: cover.uploadTime } : {}),
+    ...(cover.ttl !== undefined ? { ttl: cover.ttl } : {}),
+    subType: 100,
+    type: { type: 1 },
+  };
+}
+
 export namespace GetGroupVideoUrl {
   export const command = 0x11ea;
   export const subCommand = 200;
@@ -42,6 +83,27 @@ export namespace GetGroupVideoUrl {
 
   export const invoke = (nt: OidbNative, pid: number, params: Params): Promise<string> =>
     invokeOidb(nt, pid, GetGroupVideoUrl as OidbSpec<Params, string>, params);
+}
+
+export namespace GetGroupVideoCoverUrl {
+  export const command = GetGroupVideoUrl.command;
+  export const subCommand = GetGroupVideoUrl.subCommand;
+  export const uinForm = GetGroupVideoUrl.uinForm;
+  export const reqSchema = GetGroupVideoUrl.reqSchema;
+  export const respSchema = GetGroupVideoUrl.respSchema;
+
+  export interface Params {
+    groupId: number;
+    cover: VideoCoverNodeInput;
+  }
+
+  export const serialize = (p: Params): Record<string, unknown> =>
+    GetGroupVideoUrl.serialize({ groupId: p.groupId, node: videoCoverNode(p.cover) });
+
+  export const deserialize = GetGroupVideoUrl.deserialize;
+
+  export const invoke = (nt: OidbNative, pid: number, params: Params): Promise<string> =>
+    invokeOidb(nt, pid, GetGroupVideoCoverUrl as unknown as OidbSpec<Params, string>, params);
 }
 
 export namespace GetPrivateVideoUrl {
@@ -85,4 +147,26 @@ export namespace GetPrivateVideoUrl {
 
   export const invoke = (nt: OidbNative, pid: number, params: Params): Promise<string> =>
     invokeOidb(nt, pid, GetPrivateVideoUrl as OidbSpec<Params, string>, params);
+}
+
+export namespace GetPrivateVideoCoverUrl {
+  export const command = GetPrivateVideoUrl.command;
+  export const subCommand = GetPrivateVideoUrl.subCommand;
+  export const uinForm = GetPrivateVideoUrl.uinForm;
+  export const reqSchema = GetPrivateVideoUrl.reqSchema;
+  export const respSchema = GetPrivateVideoUrl.respSchema;
+
+  export interface Params extends Omit<GetPrivateVideoUrl.Params, 'node'> {
+    cover: VideoCoverNodeInput;
+  }
+
+  export const serialize = (p: Params): Record<string, unknown> => {
+    const { cover, ...rest } = p;
+    return GetPrivateVideoUrl.serialize({ ...rest, node: videoCoverNode(cover) });
+  };
+
+  export const deserialize = GetPrivateVideoUrl.deserialize;
+
+  export const invoke = (nt: OidbNative, pid: number, params: Params): Promise<string> =>
+    invokeOidb(nt, pid, GetPrivateVideoCoverUrl as unknown as OidbSpec<Params, string>, params);
 }

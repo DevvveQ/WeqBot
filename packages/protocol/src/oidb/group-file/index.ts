@@ -8,7 +8,14 @@ export {
 } from './get-file-url';
 export type { GroupFileDownload } from './get-file-url';
 export { GetGroupPttUrl, GetPrivatePttUrl } from './get-ptt-url';
-export { GetGroupVideoUrl, GetPrivateVideoUrl } from './get-video-url';
+export {
+  GetGroupVideoUrl,
+  GetPrivateVideoUrl,
+  GetGroupVideoCoverUrl,
+  GetPrivateVideoCoverUrl,
+  videoCoverNode,
+} from './get-video-url';
+export type { VideoCoverNodeInput } from './get-video-url';
 export { TransGroupFile } from './trans-group-file';
 export type {
   TransGroupFileParams,

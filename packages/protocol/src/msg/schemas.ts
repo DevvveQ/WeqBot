@@ -448,6 +448,8 @@ export const VIDEO_COMMON_INFO: ProtoMessage = message([
   f('md5Bytes', 2, 'string'),
   f('contentHash', 3, 'string'),
   f('fileName', 4, 'string'),
+  /** 封面文件 info 里的类型块（`{1:1}`，表示图片）；视频本体不带。 */
+  f('imgType', 5, PIC_COMMON_IMG_TYPE),
   f('videoWidth', 6, 'uint32'),
   f('videoHeight', 7, 'uint32'),
   f('videoDuration', 8, 'uint32'),

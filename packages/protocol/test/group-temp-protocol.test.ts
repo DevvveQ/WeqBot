@@ -32,7 +32,11 @@ import {
   OIDB_PRIVATE_FILE_UPLOAD_RESP,
 } from '../src/oidb/file-upload-schemas';
 import { GetPrivatePttUrl } from '../src/oidb/group-file/get-ptt-url';
-import { GetPrivateVideoUrl } from '../src/oidb/group-file/get-video-url';
+import {
+  GetGroupVideoCoverUrl,
+  GetPrivateVideoCoverUrl,
+  GetPrivateVideoUrl,
+} from '../src/oidb/group-file/get-video-url';
 import { NTV2_RICH_MEDIA_REQ } from '../src/oidb/media-schemas';
 import { decode, encode, message } from '../src/protobuf';
 
@@ -553,4 +557,43 @@ test('buildSendC2cFileRequest 校验非法 tempGroupId 且支持群临时会话�
   assert.equal(decodedPb.routingHead?.trans0x211?.c2cType, 2);
   assert.equal(decodedPb.routingHead?.trans0x211?.serviceType, 0);
   assert.equal(decodedPb.routingHead?.trans0x211?.groupCode, 654321n);
+});
+
+test('视频封面下载节点：subType=100、type=1，私聊/群聊复用视频 OIDB 命令', () => {
+  const cover = {
+    fileUuid: 'cover-uuid',
+    fileName: 'poster_0.png',
+    fileHash: 'a'.repeat(32),
+    fileSha1: 'b'.repeat(40),
+    width: 640,
+    height: 1138,
+    storeId: 1,
+    uploadTime: 1797675605,
+    ttl: 604800,
+  };
+  const privateBytes = encode(
+    GetPrivateVideoCoverUrl.reqSchema,
+    GetPrivateVideoCoverUrl.serialize({ selfUid: 'u_self', cover }),
+  );
+  const decoded = decode(NTV2_RICH_MEDIA_REQ, privateBytes) as {
+    reqHead?: { common?: { requestId?: number; command?: number }; scene?: { sceneType?: number } };
+    download?: { node?: { fileUuid?: string; subType?: number; info?: Record<string, unknown> } };
+  };
+  assert.equal(GetPrivateVideoCoverUrl.command, 0x11e9);
+  assert.equal(GetPrivateVideoCoverUrl.subCommand, 200);
+  assert.equal(decoded.reqHead?.common?.command, 200);
+  assert.equal(decoded.reqHead?.scene?.sceneType, 1);
+  assert.equal(decoded.download?.node?.fileUuid, 'cover-uuid');
+  assert.equal(decoded.download?.node?.subType, 100);
+  assert.deepEqual(decoded.download?.node?.info?.type, { type: 1 });
+
+  const groupBytes = encode(
+    GetGroupVideoCoverUrl.reqSchema,
+    GetGroupVideoCoverUrl.serialize({ groupId: 654321, cover }),
+  );
+  const groupNode = decode(NTV2_RICH_MEDIA_REQ, groupBytes) as {
+    download?: { node?: { subType?: number } };
+  };
+  assert.equal(GetGroupVideoCoverUrl.command, 0x11ea);
+  assert.equal(groupNode.download?.node?.subType, 100);
 });

@@ -195,6 +195,10 @@ function liftVideoElem(pb: Record<string, unknown>): Record<string, unknown> {
     out.channelParams = hexToBytes(thumbInfo.md5Bytes);
   if (typeof thumbInfo?.contentHash === 'string' && thumbInfo.contentHash)
     out.videoFlag45421 = hexToBytes(thumbInfo.contentHash);
+  // 封面的宽高与时长相册与视频本体分开（videoWidth/videoHeight 是视频本身），
+  // 封面节点下载 NTV2 时要按封面自己的尺寸描述；不覆盖视频本体字段。
+  if (thumbInfo?.videoWidth !== undefined) out.imgWidth = thumbInfo.videoWidth;
+  if (thumbInfo?.videoHeight !== undefined) out.imgHeight = thumbInfo.videoHeight;
   return out;
 }
 
