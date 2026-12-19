@@ -246,18 +246,29 @@ const TINY_PNG = Buffer.from(
   'hex',
 );
 
+// 真 JPEG（2×3），用于验证封面上传声明与字节格式一致。
+const TINY_JPEG = Buffer.from(
+  '/9j/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAADAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAL/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABQb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCgFICf/9k=',
+  'base64',
+);
+const TINY_MP4 = Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex');
+
 function makeFastUploadNtMock() {
   const calls: Array<{ command: number; subCommand: number; body: Uint8Array }> = [];
-  const resp = Buffer.from(
-    encode(NTV2_UPLOAD_RESP_TOP, {
-      respHead: { retCode: 0 },
-      upload: {
-        msgInfo: {
-          msgInfoBody: [{ index: { fileUuid: 'mock-file-uuid' }, fileExist: true }],
+  const resp = (video: boolean) =>
+    Buffer.from(
+      encode(NTV2_UPLOAD_RESP_TOP, {
+        respHead: { retCode: 0 },
+        upload: {
+          msgInfo: {
+            msgInfoBody: [
+              { index: { fileUuid: 'mock-file-uuid' }, fileExist: true },
+              ...(video ? [{ index: { fileUuid: 'mock-cover-uuid' }, fileExist: true }] : []),
+            ],
+          },
         },
-      },
-    }),
-  );
+      }),
+    );
   const nt = {
     async sendOidbPacket(
       _sessionId: number,
@@ -266,7 +277,7 @@ function makeFastUploadNtMock() {
       body: Buffer,
     ): Promise<Buffer> {
       calls.push({ command, subCommand, body: new Uint8Array(body) });
-      return resp;
+      return resp(command === 0x11e9 || command === 0x11ea);
     },
     async sendPacket(): Promise<Buffer> {
       throw new Error('fast-upload 场景不应触发 highway 会话请求');
@@ -274,6 +285,57 @@ function makeFastUploadNtMock() {
   };
   return { nt, calls };
 }
+
+test('视频上传申请按封面实际格式声明 picFormat，私聊、群聊与泡泡共用', async () => {
+  for (const [target, kind, thumb, expected, width, height] of [
+    [{ userUin: 20002, userUid: 'u_friend' }, 'video', TINY_JPEG, 1000, 2, 3],
+    [{ groupId: 654321 }, 'video', TINY_PNG, 1001, 1, 1],
+    [
+      { groupTemp: { groupUin: 654321, toUid: 'u_temp_peer' } },
+      'bubbleVideo',
+      undefined,
+      1001,
+      16,
+      24,
+    ],
+  ] as const) {
+    const { nt, calls } = makeFastUploadNtMock();
+    await buildSendRequestWithMedia({
+      ...target,
+      elements: [{ kind, source: TINY_MP4, thumb, width: 16, height: 24, duration: 3 }],
+      media: { nt, pid: 1, uin: 10001 },
+      clientSequence: 5,
+      random: 7,
+      msgFlag: 123,
+    });
+    assert.equal(calls.length, 1);
+    const req = decode(NTV2_UPLOAD_REQ_TOP, calls[0]!.body) as {
+      upload?: { uploadInfo?: Array<{ fileInfo?: Record<string, unknown>; subFileType?: number }> };
+    };
+    const [video, cover] = req.upload!.uploadInfo!;
+    assert.deepEqual(video!.fileInfo!.type, {
+      type: 2,
+      picFormat: 0,
+      videoFormat: 0,
+      voiceFormat: 0,
+    });
+    assert.equal(video!.subFileType ?? 0, 0);
+    assert.deepEqual(cover!.fileInfo!.type, {
+      type: 1,
+      picFormat: expected,
+      videoFormat: 0,
+      voiceFormat: 0,
+    });
+    assert.equal(cover!.subFileType, 100);
+    assert.equal(cover!.fileInfo!.width, width);
+    assert.equal(cover!.fileInfo!.height, height);
+    assert.equal(cover!.fileInfo!.time, undefined);
+    assert.equal(
+      String(cover!.fileInfo!.fileName).split('.').at(-1),
+      expected === 1000 ? 'jpg' : 'png',
+    );
+  }
+});
 
 test('群临时会话图片与语音 NTV2 上传请求在 C2CUserInfo tag 3 携带 grpTmp RoutingHead', async () => {
   const { nt, calls } = makeFastUploadNtMock();

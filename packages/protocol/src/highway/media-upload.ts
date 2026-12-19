@@ -866,7 +866,8 @@ export async function uploadVideoMsgInfo(
           fileHash: thumbHashes.md5Hex,
           fileSha1: thumbHashes.sha1Hex,
           fileName: thumbFileName,
-          type: { type: 1, picFormat: 0, videoFormat: 0, voiceFormat: 0 },
+          // 官方 SetThumbCommonFileInfo 会把封面图片格式写入 picFormat（JPEG 1000 / PNG 1001）。
+          type: { type: 1, picFormat: thumbFormat.format, videoFormat: 0, voiceFormat: 0 },
           width: thumbFormat.width,
           height: thumbFormat.height,
           time: 0,
