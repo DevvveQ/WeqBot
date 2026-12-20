@@ -120,11 +120,28 @@ export const PTT_TRANS_PUSH_ITEM: ProtoMessage = message([
   f('msgId', 1, 'uint64'),
   f('scene', 2, 'uint32'),
   f('field3', 3, 'uint32'),
-  f('field4', 4, 'uint32'),
-  f('field5', 5, 'uint32'),
-  f('field6', 6, 'uint32'),
-  f('field7', 7, 'uint32'),
+  f('totalLen', 4, 'uint32'),
+  f('seq', 5, 'uint32'),
+  f('offset', 6, 'uint32'),
+  f('chunkLen', 7, 'uint32'),
   f('text', 8, 'string'),
+  f('senderUin', 9, 'uint64'),
+  f('receiverUin', 10, 'uint64'),
+  f('field11', 11, 'uint32'),
+  f('uuidGroup', 12, 'string'),
+  f('uuidC2c', 13, 'string'),
+]);
+
+/** 解码专用：按原始 UTF-8 字节读出 text 分片，避免跨多字节字符拆分时提前替换成乱码。 */
+const PTT_TRANS_PUSH_ITEM_RAW: ProtoMessage = message([
+  f('msgId', 1, 'uint64'),
+  f('scene', 2, 'uint32'),
+  f('field3', 3, 'uint32'),
+  f('totalLen', 4, 'uint32'),
+  f('seq', 5, 'uint32'),
+  f('offset', 6, 'uint32'),
+  f('chunkLen', 7, 'uint32'),
+  f('text', 8, 'bytes'),
   f('senderUin', 9, 'uint64'),
   f('receiverUin', 10, 'uint64'),
   f('field11', 11, 'uint32'),
@@ -137,6 +154,13 @@ export const PTT_TRANS_PUSH: ProtoMessage = message([
   f('field1', 1, 'uint32'),
   f('item', 2, PTT_TRANS_PUSH_ITEM),
 ]);
+
+const PTT_TRANS_PUSH_RAW: ProtoMessage = message([
+  f('field1', 1, 'uint32'),
+  f('item', 2, PTT_TRANS_PUSH_ITEM_RAW),
+]);
+
+const utf8Decoder = new TextDecoder();
 
 // ─────────────────────────── 输入 / 输出 ───────────────────────────
 
@@ -242,8 +266,16 @@ export function parsePttTransAck(body: Uint8Array, isGroup: boolean): PttTransAc
 export interface PttTransPush {
   /** 与请求 msgId 相同 —— 并发归集的唯一键。 */
   msgId: bigint;
-  /** 转写文本（可能为空串：服务端识别为空）。 */
+  /** 当前分片的转写文本（可能为空串；长语音须按 `totalLen`/`offset` 重组 `textBytes`）。 */
   text: string;
+  /** 当前分片的原始 UTF-8 字节。 */
+  textBytes: Uint8Array;
+  /** 整条转写文本的 UTF-8 总字节数（0 表示未分片）。 */
+  totalLen: number;
+  /** 当前分片在整条文本中的 UTF-8 字节偏移。 */
+  offset: number;
+  /** 当前分片的 UTF-8 字节长度（缺失时取 `textBytes.length`）。 */
+  chunkLen: number;
   senderUin: bigint;
   receiverUin: bigint;
   /** 私聊 push 的 uuid / 群 push 的 md5（诊断用，可能为空）。 */
@@ -272,10 +304,13 @@ export function parsePttTransPush(body: Uint8Array): PttTransPush | null {
   }
   const content = inner.body?.msgContent;
   if (!content || content.length === 0) return null;
-  const push = decode(PTT_TRANS_PUSH, content) as {
+  const push = decode(PTT_TRANS_PUSH_RAW, content) as {
     item?: {
       msgId?: bigint;
-      text?: string;
+      totalLen?: number;
+      offset?: number;
+      chunkLen?: number;
+      text?: Uint8Array;
       senderUin?: bigint;
       receiverUin?: bigint;
       uuidGroup?: string;
@@ -284,9 +319,14 @@ export function parsePttTransPush(body: Uint8Array): PttTransPush | null {
   };
   const item = push.item;
   if (!item) return null;
+  const textBytes = item.text ?? new Uint8Array(0);
   return {
     msgId: item.msgId ?? 0n,
-    text: item.text ?? '',
+    text: utf8Decoder.decode(textBytes),
+    textBytes,
+    totalLen: item.totalLen ?? 0,
+    offset: item.offset ?? 0,
+    chunkLen: item.chunkLen ?? textBytes.length,
     senderUin: item.senderUin ?? 0n,
     receiverUin: item.receiverUin ?? 0n,
     uuid: item.uuidC2c || item.uuidGroup || '',
