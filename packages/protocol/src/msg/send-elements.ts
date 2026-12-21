@@ -203,11 +203,12 @@ export interface SendMarkdownElement {
  *
  * wire 布局（安卓抓包）：
  *   commonElem.serviceType = 2
- *   commonElem.pbElem      = { type: pokeId, combo }   ← field 1 / field 7
+ *   commonElem.pbElem      = 10 个字段全部显式写出（type=field 1、combo=field 7）
  *   commonElem.businessType = pokeId
  *
  * `pokeId` 是表情编号（0..6，对应 `resources/pokeemoji/<id>.png`；0 与 1 是同一张图）。
  * 抓包实测：pokeId=1 → `08 01 … 18 01`；pokeId=6 → `08 06 … 18 06`（businessType 同步）。
+ * 空串 / 零值也必须写进 pbElem（尤其 pokeId=0、combo=0），否则收端会显示空消息。
  */
 export interface SendPokeEmojiElement {
   kind: 'pokeEmoji';
@@ -1022,7 +1023,19 @@ function buildSendElem(element: SendElement, scene?: SendScene): Record<string, 
       return {
         commonElem: {
           serviceType: 2,
-          pbElem: encode(POKE_EXTRA, { type: pokeId, combo }),
+          // 按真机抓包显式写满 10 个字段（空串 / 零值也不省略）。
+          pbElem: encode(POKE_EXTRA, {
+            type: pokeId,
+            field2: '',
+            field3: 0,
+            field4: 0,
+            field5: '',
+            field6: '',
+            combo,
+            field8: 0,
+            field9: 0,
+            field10: 0,
+          }),
           businessType: pokeId,
         },
       };

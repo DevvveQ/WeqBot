@@ -198,16 +198,25 @@ export const QFACE_EXTRA: ProtoMessage = message([
  * 安卓真机抓包（2026-10-01）解出 10 个字段，与本机库 FACE 元素的 `47611..47620`
  * 段**逐字段对应**（类型一致：2/5/6 是 string，其余 uint）—— 见
  * `docs/database/nt_msg/elements/face.md`。QQ 会把这 10 个字段都显式写出来（大量
- * 零值 / 空串），本实现只写有意义的那两个：`type`(field 1) 与 `combo`(field 7)，
- * 其余交给 proto3 缺省省略（服务端照样接受）。
+ * 零值 / 空串），这里按抓包逐字段 `force` 对齐：尤其是 `type=0` 且 `combo=0` 时，
+ * 省略整个 pbElem 会被收端当成空消息。
  */
 export const POKE_EXTRA: ProtoMessage = message([
-  f('type', 1, 'uint32'),
+  /** pokeId（= 本机库 FACE 的 `47611`）。 */
+  f('type', 1, 'uint32', { force: true }),
+  f('field2', 2, 'string', { force: true }),
+  f('field3', 3, 'uint32', { force: true }),
+  f('field4', 4, 'uint32', { force: true }),
+  f('field5', 5, 'string', { force: true }),
+  f('field6', 6, 'string', { force: true }),
   /**
    * 连击次数（= 本机库 FACE 的 `47617`）。抓包：0 连击写 `38 00`、1 连击写 `38 01`，
-   * 一般最多三连击。缺省 0（不写 = 0）。
+   * 一般最多三连击。
    */
-  f('combo', 7, 'uint32'),
+  f('combo', 7, 'uint32', { force: true }),
+  f('field8', 8, 'uint32', { force: true }),
+  f('field9', 9, 'uint32', { force: true }),
+  f('field10', 10, 'uint32', { force: true }),
 ]);
 
 /**
