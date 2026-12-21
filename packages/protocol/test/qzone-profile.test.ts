@@ -24,7 +24,7 @@ const profile = {
   hp: '浙江',
   hc: '杭州',
   marriage: 4,
-  bloodtype: 0,
+  bloodtype: 5,
   career: '研究员',
   company: '示例机构',
   cco: '中国',
@@ -58,6 +58,24 @@ test('个人档保留 QQ 空间可见资料和空间自身名称与说明', () =
       companyAddress: '示例地址',
     },
   });
+});
+
+test('个人档忽略空值占位，地点保留有效的部分', () => {
+  const { personal } = decode({
+    ...profile,
+    age: '0',
+    bloodtype: '0',
+    career: ' undefined ',
+    cb: 'null',
+    company: null,
+    cp: 'null',
+    cc: '',
+  });
+  for (const key of ['age', 'bloodType', 'occupation', 'company', 'companyAddress'] as const) {
+    equal(personal[key], undefined);
+  }
+  equal(personal.companyRegion, '中国');
+  equal(personal.birthday, '9月17日');
 });
 
 test('忽略接口附带的隐藏值，访客农历月日与主人公历值按各自语义读取', () => {
