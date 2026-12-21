@@ -1,4 +1,4 @@
-## WeqBot
+# WeqBot
 
 > [!note]
 >
@@ -32,7 +32,4 @@ git clone --recurse-submodules https://github.com/weq-devs/WeqBot.git
 cd WeqBot
 pnpm install
 pnpm dev
-```
-```
-
 ```
