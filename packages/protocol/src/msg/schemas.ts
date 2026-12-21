@@ -39,8 +39,10 @@ export const RESPONSE_FORWARD: ProtoMessage = message([
 export const RESPONSE_HEAD: ProtoMessage = message([
   f('fromUin', 1, 'uint32'),
   f('fromUid', 2, 'string'),
-  f('type', 3, 'uint32'),
-  f('sigMap', 4, 'uint32'),
+  /** 来源应用 ID（`nt_msg_common$RoutingHead.from_appid`）：1001=普通人类端，3091=机器人候选，1016=公众号。 */
+  f('fromAppId', 3, 'uint32'),
+  /** 发送端客户端 `subAppId`（`nt_msg_common$RoutingHead.from_instid`），如 `537xxxxxx`；私聊推送可缺省。 */
+  f('fromInstId', 4, 'uint32'),
   f('toUin', 5, 'uint32'),
   f('toUid', 6, 'string'),
   f('forward', 7, RESPONSE_FORWARD),

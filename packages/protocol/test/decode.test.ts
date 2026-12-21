@@ -7,10 +7,11 @@ import {
   MARKDOWN_COMMON_PB,
   PIC_COMMON_PB,
   PUSH_MSG_BODY,
+  RESPONSE_HEAD,
   TEXT_PB_RESERVE,
   VIDEO_COMMON_PB,
 } from '../src/msg/schemas';
-import { encode } from '../src/protobuf';
+import { decode, encode } from '../src/protobuf';
 
 function wrapGroupBody(elems: Record<string, unknown>[]): Uint8Array {
   return encode(PUSH_MSG_BODY, {
@@ -329,4 +330,20 @@ test('超级表情去掉紧邻的升级提示，保留手打同名文字与普�
       { kind: 'face', subType: 2, ...normal },
     ],
   );
+});
+
+test('RESPONSE_HEAD tag 3/4 解码为 fromAppId 与 fromInstId', () => {
+  const bytes = encode(RESPONSE_HEAD, {
+    fromUin: 10001,
+    fromUid: 'u_sender',
+    fromAppId: 1001,
+    fromInstId: 537391628,
+    toUin: 10002,
+    toUid: 'u_self',
+  });
+  const head = decode(RESPONSE_HEAD, bytes);
+  assert.equal(head.fromAppId, 1001);
+  assert.equal(head.fromInstId, 537391628);
+  assert.equal('type' in head, false);
+  assert.equal('sigMap' in head, false);
 });

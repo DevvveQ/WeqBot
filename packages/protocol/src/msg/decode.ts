@@ -948,6 +948,8 @@ export interface RawMessageBody {
   responseHead?: {
     fromUin?: number;
     fromUid?: string;
+    fromAppId?: number;
+    fromInstId?: number;
     toUin?: number;
     toUid?: string;
     forward?: { friendName?: string };
