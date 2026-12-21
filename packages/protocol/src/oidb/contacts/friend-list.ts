@@ -12,7 +12,7 @@
  * macOS 签），来自 WeQ 自己的探测记录；**三端待复核**。
  */
 
-import { message } from '../../protobuf';
+import { decode, message } from '../../protobuf';
 import { invokeOidb, type OidbSpec } from '../invoke';
 import { toInt } from '../shared';
 import type { OidbNative } from '../../transport';
@@ -21,6 +21,14 @@ import {
   PUBLIC_PROFILE_KEYS,
   type PublicProfileFields,
 } from './public-profile';
+import {
+  decodeFriendMetrics,
+  encodeFriendNumberBodyItem,
+  FRIEND_LIST_RAW_ADDITIONAL,
+  FRIEND_LIST_RAW_BODY_ITEM,
+  friendMetricBodyItems,
+  type FriendExtMetrics,
+} from './friend-metrics';
 
 const FRIEND_NUMBER_PROPERTY = message([
   { name: 'key', tag: 1, type: 'uint32' },
@@ -84,9 +92,39 @@ const FRIEND_LIST_RESP = message([
   { name: 'categories', tag: 102, type: FRIEND_CATEGORY, repeated: true },
 ]);
 
+const FRIEND_WITH_METRICS = message([
+  { name: 'uid', tag: 1, type: 'string' },
+  { name: 'customGroup', tag: 2, type: 'uint32' },
+  { name: 'uin', tag: 3, type: 'uint32' },
+  { name: 'additional', tag: 10001, type: FRIEND_LIST_RAW_ADDITIONAL, repeated: true },
+]);
+
+const FRIEND_LIST_REQ_WITH_METRICS = message([
+  { name: 'friendCount', tag: 2, type: 'uint32' },
+  { name: 'field4', tag: 4, type: 'uint32' },
+  { name: 'cookie', tag: 5, type: 'bytes' },
+  { name: 'field6', tag: 6, type: 'uint32' },
+  { name: 'field7', tag: 7, type: 'uint32' },
+  { name: 'body', tag: 10001, type: FRIEND_LIST_RAW_BODY_ITEM, repeated: true },
+  { name: 'field10002', tag: 10002, type: 'uint32', repeated: true },
+  { name: 'field10003', tag: 10003, type: 'uint32' },
+]);
+
+const FRIEND_LIST_RESP_WITH_METRICS = message([
+  { name: 'cookie', tag: 2, type: 'bytes' },
+  { name: 'isEnd', tag: 3, type: 'bool' },
+  { name: 'timestamp', tag: 6, type: 'uint64' },
+  { name: 'selfUin', tag: 7, type: 'uint64' },
+  { name: 'smallSeq', tag: 8, type: 'uint32' },
+  { name: 'friends', tag: 101, type: FRIEND_WITH_METRICS, repeated: true },
+  { name: 'categories', tag: 102, type: FRIEND_CATEGORY, repeated: true },
+]);
+
 export interface FriendListPageParams {
   /** 上一页返回的 cookie；首页不传。 */
   cookie?: Uint8Array;
+  /** 是否同时请求 `type=6`（密友值／互动标识）与 `type=8`（亲密度）。默认关闭。 */
+  includeMetrics?: boolean;
 }
 
 export interface FriendInfo {
@@ -96,6 +134,7 @@ export interface FriendInfo {
   remark: string;
   categoryId: number;
   profile?: PublicProfileFields;
+  metrics?: FriendExtMetrics;
 }
 
 export interface FriendCategory {
@@ -136,9 +175,21 @@ function friendProperties(raw: Record<string, unknown>): {
   return { bytes, numbers };
 }
 
-function mapFriend(raw: Record<string, unknown>): FriendListEntry {
-  const { bytes, numbers } = friendProperties(raw);
+function mapFriend(raw: Record<string, unknown>, includeMetrics = false): FriendListEntry {
+  const rawAdditional = (raw.additional as Record<string, unknown>[] | undefined) ?? [];
+  const normalizedRaw = includeMetrics
+    ? {
+        ...raw,
+        additional: rawAdditional.map((additional) =>
+          toInt(additional.type) === 1 && additional.layer instanceof Uint8Array
+            ? { ...additional, layer1: decode(FRIEND_LAYER1, additional.layer) }
+            : additional,
+        ),
+      }
+    : raw;
+  const { bytes, numbers } = friendProperties(normalizedRaw);
   const profile = decodePublicProfile(bytes, numbers);
+  const metrics = includeMetrics ? decodeFriendMetrics(rawAdditional) : undefined;
   const uin = toInt(raw.uin);
   const nickname = bytes.has(20002)
     ? new TextDecoder('utf-8').decode(bytes.get(20002)!)
@@ -154,6 +205,7 @@ function mapFriend(raw: Record<string, unknown>): FriendListEntry {
       remark,
       categoryId,
       ...(Object.keys(profile).length > 0 ? { profile } : {}),
+      ...(metrics ? { metrics } : {}),
     },
   };
 }
@@ -164,28 +216,39 @@ export namespace FetchFriendListPage {
 
   export const reqSchema = FRIEND_LIST_REQ;
   export const respSchema = FRIEND_LIST_RESP;
+  export const reqWithMetricsSchema = FRIEND_LIST_REQ_WITH_METRICS;
+  export const respWithMetricsSchema = FRIEND_LIST_RESP_WITH_METRICS;
 
   export function serialize(params: FriendListPageParams): Record<string, unknown> {
+    const type1Numbers = [...new Set([103, 102, 20002, 27394, ...PUBLIC_PROFILE_KEYS])];
     return {
       friendCount: 300,
       field4: 0,
       field6: 1,
       field7: 0x7fffffff,
-      body: [
-        {
-          type: 1,
-          number: { numbers: [...new Set([103, 102, 20002, 27394, ...PUBLIC_PROFILE_KEYS])] },
-        },
-        { type: 4, number: { numbers: [100, 101, 102] } },
-      ],
+      body: params.includeMetrics
+        ? [
+            encodeFriendNumberBodyItem(1, type1Numbers),
+            encodeFriendNumberBodyItem(4, [100, 101, 102]),
+            ...friendMetricBodyItems(),
+          ]
+        : [
+            { type: 1, number: { numbers: type1Numbers } },
+            { type: 4, number: { numbers: [100, 101, 102] } },
+          ],
       field10002: [13578, 13579, 13573, 13572, 13568],
       field10003: 4051,
       ...(params.cookie?.length ? { cookie: params.cookie } : {}),
     };
   }
 
-  export function deserialize(body: Record<string, unknown>): FriendListPage {
-    const friends = ((body.friends as Record<string, unknown>[] | undefined) ?? []).map(mapFriend);
+  export function deserialize(
+    body: Record<string, unknown>,
+    options: { includeMetrics?: boolean } = {},
+  ): FriendListPage {
+    const friends = ((body.friends as Record<string, unknown>[] | undefined) ?? []).map((raw) =>
+      mapFriend(raw, options.includeMetrics),
+    );
     const categories = ((body.categories as Record<string, unknown>[] | undefined) ?? []).map(
       (raw) => ({
         categoryId: toInt(raw.categoryId),
@@ -203,10 +266,25 @@ export namespace FetchFriendListPage {
     sessionId: number,
     params: FriendListPageParams,
   ): Promise<FriendListPage> {
+    if (!params.includeMetrics) {
+      return invokeOidb(
+        nt,
+        sessionId,
+        FetchFriendListPage as OidbSpec<FriendListPageParams, FriendListPage>,
+        params,
+      );
+    }
     return invokeOidb(
       nt,
       sessionId,
-      FetchFriendListPage as OidbSpec<FriendListPageParams, FriendListPage>,
+      {
+        command,
+        subCommand,
+        reqSchema: reqWithMetricsSchema,
+        respSchema: respWithMetricsSchema,
+        serialize,
+        deserialize: (body) => deserialize(body, { includeMetrics: true }),
+      },
       params,
     );
   }
@@ -216,7 +294,7 @@ export namespace FetchFriendListPage {
 export async function fetchAllFriends(
   nt: OidbNative,
   sessionId: number,
-  options: { maxPages?: number } = {},
+  options: { maxPages?: number; includeMetrics?: boolean } = {},
 ): Promise<{ friends: FriendListEntry[]; categories: FriendCategory[] }> {
   const friends: FriendListEntry[] = [];
   const categories: FriendCategory[] = [];
@@ -226,7 +304,10 @@ export async function fetchAllFriends(
   const maxPages = options.maxPages ?? 100;
 
   for (let page = 0; page < maxPages; page++) {
-    const result = await FetchFriendListPage.invoke(nt, sessionId, cookie ? { cookie } : {});
+    const result = await FetchFriendListPage.invoke(nt, sessionId, {
+      ...(cookie ? { cookie } : {}),
+      ...(options.includeMetrics ? { includeMetrics: true } : {}),
+    });
     for (const entry of result.friends) {
       if (!entry.friend.uid || entry.friend.uin <= 0 || seen.has(entry.friend.uid))
         throw new Error('好友名册返回无效或重复的账号');

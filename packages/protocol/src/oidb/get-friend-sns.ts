@@ -1,5 +1,13 @@
-import { message } from '../protobuf';
+import { decode, message } from '../protobuf';
 import { invokeOidb } from './invoke';
+import {
+  decodeFriendMetrics,
+  encodeFriendNumberBodyItem,
+  FRIEND_LIST_RAW_ADDITIONAL,
+  FRIEND_LIST_RAW_BODY_ITEM,
+  friendMetricBodyItems,
+  type FriendExtMetrics,
+} from './contacts/friend-metrics';
 import { SNS_FRIEND_DISTURB } from './set-peer-preference';
 import {
   SNS_SPECIAL_CARE,
@@ -26,6 +34,7 @@ export interface FriendSnsPage {
     disturbPresent: boolean;
     categoryId?: number;
     remark?: string;
+    metrics?: FriendExtMetrics;
     specialCare: {
       enabled: boolean | null;
       zone: boolean | null;
@@ -122,16 +131,74 @@ export namespace GetFriendSnsPage {
       ]),
     },
   ]);
-  export function serialize(p: { cookie?: Uint8Array }): Record<string, unknown> {
+  const layer1Schema = message([
+    {
+      name: 'properties',
+      tag: 2,
+      repeated: true,
+      type: message([
+        { name: 'code', tag: 1, type: 'uint32' },
+        { name: 'value', tag: 2, type: 'bytes', force: true },
+      ]),
+    },
+  ]);
+  const snsSchema = message([
+    { name: 'key', tag: 1, type: 'uint32' },
+    { name: 'value', tag: 2, type: 'bytes', force: true },
+  ]);
+  const categorySchema = message([
+    { name: 'id', tag: 1, type: 'uint32', force: true },
+    { name: 'name', tag: 2, type: 'string' },
+    { name: 'buddyCount', tag: 3, type: 'uint32', force: true },
+    { name: 'sortOrder', tag: 4, type: 'uint32', force: true },
+  ]);
+  export const reqWithMetricsSchema = message([
+    { name: 'count', tag: 2, type: 'uint32' },
+    { name: 'field4', tag: 4, type: 'uint32', force: true },
+    { name: 'cookie', tag: 5, type: 'bytes' },
+    { name: 'field6', tag: 6, type: 'uint32' },
+    { name: 'field7', tag: 7, type: 'uint32' },
+    { name: 'profiles', tag: 10001, repeated: true, type: FRIEND_LIST_RAW_BODY_ITEM },
+    { name: 'snsKeys', tag: 10002, type: 'uint32', repeated: true },
+    { name: 'field10003', tag: 10003, type: 'uint32' },
+  ]);
+  export const respWithMetricsSchema = message([
+    { name: 'cookie', tag: 2, type: 'bytes' },
+    { name: 'isEnd', tag: 3, type: 'bool', force: true },
+    { name: 'selfUin', tag: 7, type: 'uint64' },
+    {
+      name: 'friends',
+      tag: 101,
+      repeated: true,
+      type: message([
+        { name: 'uid', tag: 1, type: 'string' },
+        { name: 'categoryId', tag: 2, type: 'uint32', force: true },
+        { name: 'uin', tag: 3, type: 'uint64' },
+        { name: 'additional', tag: 10001, repeated: true, type: FRIEND_LIST_RAW_ADDITIONAL },
+        { name: 'sns', tag: 10002, repeated: true, type: snsSchema },
+      ]),
+    },
+    { name: 'categories', tag: 102, repeated: true, type: categorySchema },
+  ]);
+  export function serialize(p: {
+    cookie?: Uint8Array;
+    includeMetrics?: boolean;
+  }): Record<string, unknown> {
     return {
       count: 300,
       field4: 0,
       field6: 1,
       field7: 0x7fffffff,
-      profiles: [
-        { type: 1, filter: { numbers: [103, 102, 20002, 27394] } },
-        { type: 4, filter: { numbers: [100, 101, 102] } },
-      ],
+      profiles: p.includeMetrics
+        ? [
+            encodeFriendNumberBodyItem(1, [103, 102, 20002, 27394]),
+            encodeFriendNumberBodyItem(4, [100, 101, 102]),
+            ...friendMetricBodyItems(),
+          ]
+        : [
+            { type: 1, filter: { numbers: [103, 102, 20002, 27394] } },
+            { type: 4, filter: { numbers: [100, 101, 102] } },
+          ],
       snsKeys: [13578, SNS_FRIEND_DISTURB, 13573, 13572, 13568],
       field10003: 4051,
       ...(p.cookie?.length ? { cookie: p.cookie } : {}),
@@ -139,7 +206,7 @@ export namespace GetFriendSnsPage {
   }
   export function deserialize(
     body: Record<string, unknown>,
-    options: { includeDirectory?: boolean; includeRemark?: boolean } = {},
+    options: { includeDirectory?: boolean; includeRemark?: boolean; includeMetrics?: boolean } = {},
   ): FriendSnsPage {
     if (
       body.selfUin === undefined &&
@@ -198,13 +265,17 @@ export namespace GetFriendSnsPage {
         else if (bytes.length === 8 && bytes.subarray(4).every((byte) => byte === 0xff))
           disturb = true;
       }
+      const rawAdditional = (row.additional ?? []) as unknown[];
       let remark: string | undefined;
-      for (const raw of (options.includeDirectory === false && !options.includeRemark
+      for (const raw of options.includeDirectory === false && !options.includeRemark
         ? []
-        : (row.additional ?? [])) as unknown[]) {
+        : rawAdditional) {
         const additional = responseObject(raw, '好友资料');
         if (additional.type !== 1 || !additional.layer) continue;
-        const layer = responseObject(additional.layer, '好友资料层');
+        const layer =
+          additional.layer instanceof Uint8Array
+            ? decode(layer1Schema, additional.layer)
+            : responseObject(additional.layer, '好友资料层');
         for (const rawProperty of (layer.properties ?? []) as unknown[]) {
           const property = responseObject(rawProperty, '好友属性');
           if (property.code !== 103) continue;
@@ -216,6 +287,7 @@ export namespace GetFriendSnsPage {
           );
         }
       }
+      const metrics = options.includeMetrics ? decodeFriendMetrics(rawAdditional) : undefined;
       return {
         uid,
         uin: requireUin(String(row.uin)).toString(),
@@ -226,6 +298,7 @@ export namespace GetFriendSnsPage {
           ? {}
           : { categoryId: requireUint32(Number(row.categoryId), '好友分组', true) }),
         ...(remark === undefined ? {} : { remark }),
+        ...(metrics ? { metrics } : {}),
       };
     });
     return {
@@ -261,17 +334,26 @@ export namespace GetFriendSnsPage {
   export const invoke = (
     nt: OidbNative,
     pid: number,
-    p: { cookie?: Uint8Array; includeDirectory?: boolean; includeRemark?: boolean },
+    p: {
+      cookie?: Uint8Array;
+      includeDirectory?: boolean;
+      includeRemark?: boolean;
+      includeMetrics?: boolean;
+    },
   ): Promise<FriendSnsPage> =>
     invokeOidb(
       nt,
       pid,
       {
         ...GetFriendSnsPage,
+        ...(p.includeMetrics
+          ? { reqSchema: reqWithMetricsSchema, respSchema: respWithMetricsSchema }
+          : {}),
         deserialize: (body) =>
           deserialize(body, {
             includeDirectory: p.includeDirectory,
             includeRemark: p.includeRemark,
+            includeMetrics: p.includeMetrics,
           }),
       },
       p,

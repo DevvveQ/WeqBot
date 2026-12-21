@@ -17,6 +17,11 @@ export {
   type FriendListPageParams,
   type FriendListEntry,
 } from './friend-list';
+export {
+  FRIEND_MUTUAL_MARK_REQ_BYTES,
+  decodeFriendMetrics,
+  type FriendExtMetrics,
+} from './friend-metrics';
 export { FetchGroupList, type GroupInfo } from './group-list';
 export { GetGroupShareLink, type GroupShareLinkParams } from './group-share-link';
 export {
