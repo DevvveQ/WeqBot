@@ -61,6 +61,11 @@ function profileText(value: unknown): string | undefined {
   return typeof value === 'string' ? value.trim() || undefined : undefined;
 }
 
+function profileDetailText(value: unknown): string | undefined {
+  const text = profileText(value);
+  return text === 'null' || text === 'undefined' ? undefined : text;
+}
+
 function profileNumber(value: unknown): number | undefined {
   const parsed = typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : value;
   return typeof parsed === 'number' && Number.isSafeInteger(parsed) ? parsed : undefined;
@@ -119,7 +124,7 @@ export function parseQzoneProfile(text: string, own: boolean): QzoneProfile {
   const num = (key: string) => profileNumber(data[key]);
   const address = (...keys: string[]) =>
     keys
-      .map((key) => profileText(data[key]))
+      .map((key) => profileDetailText(data[key]))
       .filter(Boolean)
       .join(' ') || undefined;
   const age = num('age');
@@ -134,17 +139,17 @@ export function parseQzoneProfile(text: string, own: boolean): QzoneProfile {
       nickname: profileText(data.nickname),
       signature: profileText(data.signature),
       gender: num('sex_type') === 0 ? [undefined, '男', '女'][num('sex') ?? -1] : undefined,
-      age: num('age_type') === 0 && age !== undefined && age >= 0 ? age : undefined,
+      age: num('age_type') === 0 && age !== undefined && age > 0 ? age : undefined,
       birthday: profileBirthday(data, own),
       constellation:
         num('constellation_type') === 0 ? constellations[num('constellation') ?? -1] : undefined,
       region: num('address_type') === 0 ? address('country', 'province', 'city') : undefined,
       hometown: num('home_type') === 0 ? address('hco', 'hp', 'hc') : undefined,
-      bloodType: ['其他', 'A', 'B', 'O', 'AB', '其他'][num('bloodtype') ?? -1],
-      occupation: profileText(data.career),
-      company: profileText(data.company),
+      bloodType: [undefined, 'A', 'B', 'O', 'AB', '其他'][num('bloodtype') ?? -1],
+      occupation: profileDetailText(data.career),
+      company: profileDetailText(data.company),
       companyRegion: address('cco', 'cp', 'cc'),
-      companyAddress: profileText(data.cb),
+      companyAddress: profileDetailText(data.cb),
     },
   };
 }
