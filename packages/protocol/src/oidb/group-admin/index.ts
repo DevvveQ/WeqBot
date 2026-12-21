@@ -96,6 +96,11 @@ export type {
 export { GetAdminReceiveVerify, SetAdminReceiveVerify } from './receive-verify';
 export { GROUP_SELECTED_TAG_LIMIT } from '../../group-tags';
 export { GetGroupSelectedTags, SetGroupSelectedTags } from './group-selected-tags';
+export { GetIllegalGroupMembers } from './illegal-members';
+export type {
+  GetIllegalGroupMembersParams,
+  IllegalGroupMembersResult,
+} from './illegal-members';
 export type {
   GetAdminReceiveVerifyParams,
   SetAdminReceiveVerifyParams,

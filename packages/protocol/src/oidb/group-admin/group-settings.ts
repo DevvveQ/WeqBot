@@ -357,11 +357,30 @@ const MEMBER_LIST_MEMBER = message([
   { name: 'memberName', tag: 10, type: 'string' },
   { name: 'memberCard', tag: 11, type: MEMBER_LIST_CARD },
   { name: 'level', tag: 12, type: MEMBER_LIST_LEVEL },
+  { name: 'memberRealLevel', tag: 13, type: 'uint32' },
+  { name: 'globalGroupLevel', tag: 14, type: 'uint32' },
+  { name: 'globalGroupPoint', tag: 15, type: 'uint32' },
+  { name: 'memberTitleId', tag: 16, type: 'uint32' },
   { name: 'specialTitle', tag: 17, type: 'string' },
+  { name: 'specialTitleExpireTime', tag: 18, type: 'uint32' },
+  { name: 'memberShowFlag', tag: 20, type: 'uint32' },
+  { name: 'memberShowNewFlag', tag: 21, type: 'uint32' },
+  { name: 'userShowFlag', tag: 50, type: 'uint32' },
+  { name: 'userShowFlagNew', tag: 51, type: 'uint32' },
+  { name: 'mssVipType', tag: 52, type: 'uint32' },
+  { name: 'bigClubFlag', tag: 53, type: 'uint32' },
+  { name: 'autoRemark', tag: 70, type: 'string' },
+  { name: 'creditLevel', tag: 71, type: 'uint32' },
   { name: 'joinTimestamp', tag: 100, type: 'uint32' },
   { name: 'lastMsgTimestamp', tag: 101, type: 'uint32' },
   { name: 'shutUpTimestamp', tag: 102, type: 'uint32' },
+  { name: 'memberFlag', tag: 103, type: 'uint32' },
+  { name: 'memberFlagEx', tag: 104, type: 'uint32' },
+  { name: 'memberMobileFlag', tag: 105, type: 'uint32' },
+  { name: 'memberFlagEx2', tag: 106, type: 'uint32' },
   { name: 'permission', tag: 107, type: 'uint32' },
+  { name: 'specialConcerned', tag: 200, type: 'uint32' },
+  { name: 'specialShield', tag: 201, type: 'uint32' },
 ]);
 const MEMBER_LIST_RESP = message([
   { name: 'groupUin', tag: 1, type: 'uint32' },
@@ -376,22 +395,30 @@ const MEMBER_LIST_BODY = message([
   { name: 'memberName', tag: 10, type: 'bool' },
   { name: 'memberCard', tag: 11, type: 'bool' },
   { name: 'level', tag: 12, type: 'bool' },
-  { name: 'field13', tag: 13, type: 'bool' },
-  { name: 'field16', tag: 16, type: 'bool' },
+  { name: 'memberRealLevel', tag: 13, type: 'bool' },
+  { name: 'globalGroupLevel', tag: 14, type: 'bool' },
+  { name: 'globalGroupPoint', tag: 15, type: 'bool' },
+  { name: 'memberTitleId', tag: 16, type: 'bool' },
   { name: 'specialTitle', tag: 17, type: 'bool' },
-  { name: 'field18', tag: 18, type: 'bool' },
-  { name: 'field20', tag: 20, type: 'bool' },
-  { name: 'field21', tag: 21, type: 'bool' },
+  { name: 'specialTitleExpireTime', tag: 18, type: 'bool' },
+  { name: 'memberShowFlag', tag: 20, type: 'bool' },
+  { name: 'memberShowNewFlag', tag: 21, type: 'bool' },
+  { name: 'userShowFlag', tag: 50, type: 'bool' },
+  { name: 'userShowFlagNew', tag: 51, type: 'bool' },
+  { name: 'mssVipType', tag: 52, type: 'bool' },
+  { name: 'bigClubFlag', tag: 53, type: 'bool' },
+  { name: 'autoRemark', tag: 70, type: 'bool' },
+  { name: 'creditLevel', tag: 71, type: 'bool' },
   { name: 'joinTimestamp', tag: 100, type: 'bool' },
   { name: 'lastMsgTimestamp', tag: 101, type: 'bool' },
   { name: 'shutUpTimestamp', tag: 102, type: 'bool' },
-  { name: 'field103', tag: 103, type: 'bool' },
-  { name: 'field104', tag: 104, type: 'bool' },
-  { name: 'field105', tag: 105, type: 'bool' },
-  { name: 'field106', tag: 106, type: 'bool' },
+  { name: 'memberFlag', tag: 103, type: 'bool' },
+  { name: 'memberFlagEx', tag: 104, type: 'bool' },
+  { name: 'memberMobileFlag', tag: 105, type: 'bool' },
+  { name: 'memberFlagEx2', tag: 106, type: 'bool' },
   { name: 'permission', tag: 107, type: 'bool' },
-  { name: 'field200', tag: 200, type: 'bool' },
-  { name: 'field201', tag: 201, type: 'bool' },
+  { name: 'specialConcerned', tag: 200, type: 'bool' },
+  { name: 'specialShield', tag: 201, type: 'bool' },
 ]);
 
 const MEMBER_LIST_REQ = message([
@@ -425,6 +452,24 @@ export interface GroupMemberListItem {
   lastSentTime: number;
   /** 禁言到期时间戳（秒）；0 = 未禁言。 */
   shutUpTime: number;
+  /** 群荣誉 ID 列表（`tag 12.1`：`1` 龙王 / `2` 群聊之火 / `3` 群聊炽焰 / `6` 快乐源泉等）。 */
+  honorIds?: number[];
+  /** 真实群等级（`tag 13`，对应本地库 `64034`）。 */
+  realLevel?: number;
+  /** 全局群等级（`tag 14`，`0..11`，对应本地库 `64020`）。 */
+  globalGroupLevel?: number;
+  /** 全局群积分（`tag 15`，对应本地库 `64021`）。 */
+  globalGroupPoint?: number;
+  /** 头衔展示策略 ID（`tag 16`，对应本地库 `64022`；`310` 为官方机器人；缺失为 `null`）。 */
+  titleId?: number | null;
+  /** 专属头衔到期时间戳（`tag 18`，`0` 无期限/`4294967295` 永久，对应本地库 `64024`）。 */
+  specialTitleExpireTime?: number;
+  /** 好友备注（无备注时回落昵称快照，`tag 70`，对应本地库 `64029`）。 */
+  autoRemark?: string;
+  /** 群内特别关注（`tag 200`，`2` = 开启，对应本地库 `64018`）。 */
+  specialConcerned?: number;
+  /** 群内屏蔽发言（`tag 201`，对应本地库 `64031`）。 */
+  specialShield?: number;
 }
 
 export interface GroupMemberListPage {
@@ -463,22 +508,25 @@ export namespace FetchGroupMemberListPage {
         memberName: true,
         memberCard: true,
         level: true,
-        field13: true,
-        field16: true,
+        memberRealLevel: true,
+        globalGroupLevel: true,
+        globalGroupPoint: true,
+        memberTitleId: true,
         specialTitle: true,
-        field18: true,
-        field20: true,
-        field21: true,
+        specialTitleExpireTime: true,
+        memberShowFlag: true,
+        memberShowNewFlag: true,
+        autoRemark: true,
         joinTimestamp: true,
         lastMsgTimestamp: true,
         shutUpTimestamp: true,
-        field103: true,
-        field104: true,
-        field105: true,
-        field106: true,
+        memberFlag: true,
+        memberFlagEx: true,
+        memberMobileFlag: true,
+        memberFlagEx2: true,
         permission: true,
-        field200: true,
-        field201: true,
+        specialConcerned: true,
+        specialShield: true,
       },
     };
     if (p.token) body.token = p.token;
@@ -490,7 +538,11 @@ export namespace FetchGroupMemberListPage {
       const uin = (raw.uin ?? {}) as Record<string, unknown>;
       const card = (raw.memberCard ?? {}) as Record<string, unknown>;
       const level = (raw.level ?? {}) as Record<string, unknown>;
-      return {
+      const rawInfos = Array.isArray(level.infos) ? level.infos : [];
+      const honorIds = rawInfos
+        .map((id) => toInt(id))
+        .filter((id) => Number.isInteger(id) && id > 0);
+      const item: GroupMemberListItem = {
         uin: toInt(uin.uin),
         uid: typeof uin.uid === 'string' ? uin.uid : '',
         nickname: typeof raw.memberName === 'string' ? raw.memberName : '',
@@ -502,6 +554,18 @@ export namespace FetchGroupMemberListPage {
         lastSentTime: toInt(raw.lastMsgTimestamp),
         shutUpTime: toInt(raw.shutUpTimestamp),
       };
+      if (honorIds.length > 0) item.honorIds = honorIds;
+      if (raw.memberRealLevel !== undefined) item.realLevel = toInt(raw.memberRealLevel);
+      if (raw.globalGroupLevel !== undefined) item.globalGroupLevel = toInt(raw.globalGroupLevel);
+      if (raw.globalGroupPoint !== undefined) item.globalGroupPoint = toInt(raw.globalGroupPoint);
+      if (raw.memberTitleId !== undefined) item.titleId = toInt(raw.memberTitleId);
+      if (raw.specialTitleExpireTime !== undefined)
+        item.specialTitleExpireTime = toInt(raw.specialTitleExpireTime);
+      if (typeof raw.autoRemark === 'string' && raw.autoRemark !== '')
+        item.autoRemark = raw.autoRemark;
+      if (raw.specialConcerned !== undefined) item.specialConcerned = toInt(raw.specialConcerned);
+      if (raw.specialShield !== undefined) item.specialShield = toInt(raw.specialShield);
+      return item;
     }),
     token: typeof body.token === 'string' ? body.token : '',
   });

@@ -315,6 +315,8 @@ export const UNCONFIRMED_SIGN_COMMANDS: Readonly<Record<string, string>> = {
   'Groupeffect.commop': '入群特效查询：Linux 实测不签名可用，其他平台尚未确认',
   'OidbSvcTrpcTcp.0x9130_0':
     '非好友备注列表拉取：与 0x912e_0 / 0x912f_0 同属 StrangerRemark 族，各平台签名策略待实测确认',
+  'OidbSvcTrpcTcp.0x91c0_0':
+    '群违规/异常成员列表（getIllegalMemberList）：macOS wrapper.node 静态确认请求/响应 wire 结构，各平台签名策略与线上回包待实测',
 };
 
 /** 表里出现过的 wire 命令。 */
