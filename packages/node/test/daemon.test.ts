@@ -86,6 +86,7 @@ test('daemon：客户端断开后继续跑，事件广播给所有连接', { ski
     native: {} as NativePort,
     vault,
     socketPath,
+    buildId: 'test-build-id',
     botFactory: () => {
       const bot = fakeBot();
       bots.push(bot);
@@ -100,6 +101,7 @@ test('daemon：客户端断开后继续跑，事件广播给所有连接', { ski
   try {
     const ping = await first.request('ping', {});
     assert.ok(ping.pid > 0);
+    assert.equal(ping.buildId, 'test-build-id');
     assert.equal(daemon.clients(), 2);
 
     // 未登录时状态是 idle，且 device 还是空的。
@@ -126,6 +128,17 @@ test('daemon：客户端断开后继续跑，事件广播给所有连接', { ski
     await waitFor(() => events[0]!.length === 1 && events[1]!.length === 1);
     assert.equal(events[0]![0]?.kind, 'event');
     assert.equal(events[1]![0]?.kind, 'event');
+
+    // 独立模式在线时传 unlessMode 应原子跳过关闭，不广播 bye。
+    await assert.rejects(
+      second.request('shutdown', { reason: 'daemon-outdated', unlessMode: 'standalone' }),
+      (error: Error) => {
+        assert.equal((error as { code?: string }).code, 'ALREADY_ONLINE');
+        return true;
+      },
+    );
+    assert.deepEqual(exits, []);
+    assert.equal((await second.request('status', {})).state, 'online');
 
     // 分水岭：客户端全走了，daemon 和它的 bot 都不动。
     first.close();

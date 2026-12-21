@@ -58,6 +58,8 @@ export interface ControlHostOptions {
   config?: Omit<BotConfig, 'account'>;
   /** 注入点：测试用假 Bot，生产用 createBot。 */
   botFactory?: (options: Parameters<typeof createBot>[0]) => Bot;
+  /** 启动时固化的构建标识，通过 `ping` 返回给宿主用于检测旧进程。 */
+  buildId?: string;
   /** `shutdown` 应答已发、`bye` 已广播之后调用；由传输层决定是否退出进程。 */
   onShutdown?: (reason: string) => void;
 }
@@ -560,7 +562,13 @@ export function createControlHost(options: ControlHostOptions): ControlHost {
     try {
       switch (envelope.method) {
         case 'ping':
-          reply(controlSuccess(envelope.id, { pid: process.pid, ts: Date.now() }));
+          reply(
+            controlSuccess(envelope.id, {
+              pid: process.pid,
+              ts: Date.now(),
+              ...(options.buildId ? { buildId: options.buildId } : {}),
+            }),
+          );
           return;
         case 'status':
           reply(controlSuccess(envelope.id, status()));
@@ -627,7 +635,18 @@ export function createControlHost(options: ControlHostOptions): ControlHost {
           reply(controlSuccess(envelope.id, await observeMessage(envelope.params)));
           return;
         case 'shutdown': {
-          const params = envelope.params as { reason?: string } | undefined;
+          const params = envelope.params as
+            | { reason?: string; unlessMode?: 'standalone' }
+            | undefined;
+          if (params?.unlessMode === 'standalone' && opened === 'login') {
+            reply(
+              controlFailure(envelope.id, {
+                code: 'ALREADY_ONLINE',
+                message: '当前 daemon 正在以独立模式运行，已跳过关闭',
+              }),
+            );
+            return;
+          }
           reply(controlSuccess(envelope.id, null));
           await shutdown(params?.reason);
           return;

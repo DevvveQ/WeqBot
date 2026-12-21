@@ -173,8 +173,8 @@ export interface ControlObservedMessage {
  * 账号由 spawn 时决定，控制通道拿不到第二个账号，结构上就杜绝了串号。
  */
 export interface ControlMethods {
-  /** 连通性探针；宿主用它确认子进程真的起来了。 */
-  ping: { params: Record<string, never>; result: { pid: number; ts: number } };
+  /** 连通性探针；宿主用它确认子进程存活及其启动时的构建标识。 */
+  ping: { params: Record<string, never>; result: { pid: number; ts: number; buildId?: string } };
   /** 当前状态与设备档案（不含 a1，凭据永不出 sidecar）。 */
   status: { params: Record<string, never>; result: ControlStatus };
   /**
@@ -281,8 +281,8 @@ export interface ControlMethods {
     params: { sessionId: number; message: ControlObservedMessage };
     result: { accepted: boolean };
   };
-  /** 主动下线并退出进程；宿主在 `before-quit` 里调。 */
-  shutdown: { params: { reason?: string }; result: null };
+  /** 主动下线并退出进程；宿主在 `before-quit` 里调。可传 `unlessMode` 原子跳过特定在线模式。 */
+  shutdown: { params: { reason?: string; unlessMode?: 'standalone' }; result: null };
 }
 
 export type ControlMethod = keyof ControlMethods;

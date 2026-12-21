@@ -36,6 +36,8 @@ export interface DaemonOptions {
   socketPath?: string;
   /** daemon 真正退出时调用（默认 `process.exit(0)`）；测试里替换。 */
   onExit?: (code: number) => void;
+  /** 启动时固化的构建标识，通过 `ping` 返回给宿主用于检测旧进程。 */
+  buildId?: string;
 }
 
 export interface DaemonHandle {
@@ -64,6 +66,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
     logger: log,
     ...(options.config ? { config: options.config } : {}),
     ...(options.botFactory ? { botFactory: options.botFactory } : {}),
+    ...(options.buildId ? { buildId: options.buildId } : {}),
     // `bye` 已经广播给所有连接，这里只负责真的收摊。
     onShutdown: (reason) => {
       void finish(reason);

@@ -15,7 +15,8 @@
  *   2. 日志只走 stderr —— stdout 留给可能被重定向的诊断输出。
  */
 
-import { realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +68,23 @@ function parseArgs(argv: readonly string[]): Args {
   return out;
 }
 
+function computeBuildId(entryPath: string, nativePath: string): string | undefined {
+  try {
+    const bundleId = (globalThis as { __WEQBOT_BUNDLE_ID__?: unknown }).__WEQBOT_BUNDLE_ID__;
+    const entryDigest =
+      typeof bundleId === 'string' && /^[a-f0-9]{64}$/.test(bundleId)
+        ? bundleId
+        : readFileSync(entryPath);
+    return createHash('sha256')
+      .update(entryDigest)
+      .update('\0')
+      .update(readFileSync(nativePath))
+      .digest('hex');
+  } catch {
+    return undefined;
+  }
+}
+
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   const args = parseArgs(argv);
   if (!args.account) {
@@ -85,6 +103,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     ...(args.nativeDir ? { dir: args.nativeDir } : {}),
   });
   const native = adaptNativeBinding(loaded.binding);
+  const buildId = computeBuildId(realpathSync(fileURLToPath(import.meta.url)), loaded.path);
 
   const vaultDir = process.env.WEQBOT_VAULT_DIR ?? join(homedir(), '.weqbot', 'accounts');
   const vault = new FileCredentialVault({ dir: vaultDir });
@@ -102,6 +121,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     native,
     vault,
     logger: log,
+    ...(buildId ? { buildId } : {}),
     ...(Object.keys(rest).length > 0 ? { config: rest } : {}),
     ...(args.socket ? { socketPath: args.socket } : {}),
   });
