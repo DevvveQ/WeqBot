@@ -1,7 +1,8 @@
 // File download URL — group 0x6D6_2 / private (c2c) 0xE37_1200.
 // These are plain OIDB cmds (not NTV2). Group returns a dns + hex-key blob the
-// caller composes into a ftn_handler URL; private returns a server/port/url
-// triple composed into an http URL.
+// caller composes into a ftn_handler URL; private returns an HTTP server/port
+// pair plus an optional HTTPS domain/port pair (tags 90/80, verified against
+// live responses returning grouptalk.c2c.qq.com:443 with a valid DigiCert cert).
 
 import {
   OIDB_GROUP_FILE_REQ,
@@ -28,12 +29,31 @@ export function composeGroupFileDownloadUrl(download: GroupFileDownload): string
   return `https://${download.dns}/ftn_handler/${download.urlHex}/?fname=`;
 }
 
-function composePrivateFileDownloadUrl(server: string, port: number, url: string): string {
+function isDnsHostname(host: string): boolean {
+  return (
+    host.length > 0 &&
+    host.includes('.') &&
+    !/^\d+(?:\.\d+){3}$/.test(host) &&
+    /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(host)
+  );
+}
+
+function composePrivateFileDownloadUrl(
+  server: string,
+  port: number,
+  url: string,
+  httpsDomain = '',
+  httpsPort = 0,
+): string {
   const [pathWithQuery = '', fragment = ''] = url.replace('/asn.com', '').split('#', 2);
   const [path = '', query = ''] = pathWithQuery.split('?', 2);
   const params = query ? query.split('&').filter((p) => p !== '' && p !== 'isthumb=0') : [];
   params.push('isthumb=0');
   const suffix = fragment ? `#${fragment}` : '';
+  if (isDnsHostname(httpsDomain) && httpsPort > 0 && httpsPort <= 65535) {
+    const portSuffix = httpsPort === 443 ? '' : `:${httpsPort}`;
+    return `https://${httpsDomain}${portSuffix}${path}?${params.join('&')}${suffix}`;
+  }
   return `http://${server}:${port}${path}?${params.join('&')}${suffix}`;
 }
 
@@ -107,7 +127,7 @@ export namespace GetPrivateFileUrl {
     field99999: PRIVATE_FILE_MAGIC,
   });
 
-  /** Returns the composed `http://<server>:<port><url>&isthumb=0` download URL. */
+  /** Returns the composed HTTPS (when tags 90/80 provide a DNS host and port) or HTTP download URL. */
   export const deserialize = (body: Record<string, unknown>): string => {
     const inner = body.body as Record<string, unknown> | undefined;
     const result = inner?.result as Record<string, unknown> | undefined;
@@ -115,8 +135,10 @@ export namespace GetPrivateFileUrl {
     const server = typeof result.server === 'string' ? result.server : '';
     const port = typeof result.port === 'number' ? result.port : 0;
     const url = typeof result.url === 'string' ? result.url : '';
-    if (!server || !url) throw new Error('private file url response invalid');
-    return composePrivateFileDownloadUrl(server, port, url);
+    const httpsDomain = typeof result.httpsDomain === 'string' ? result.httpsDomain : '';
+    const httpsPort = typeof result.httpsPort === 'number' ? result.httpsPort : 0;
+    if (!url || (!server && !httpsDomain)) throw new Error('private file url response invalid');
+    return composePrivateFileDownloadUrl(server, port, url, httpsDomain, httpsPort);
   };
 
   export const invoke = (nt: OidbNative, pid: number, params: Params): Promise<string> =>

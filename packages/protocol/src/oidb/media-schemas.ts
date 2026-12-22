@@ -163,6 +163,8 @@ const OIDB_PRIVATE_FILE_DOWNLOAD_RESP_RESULT = message([
   { name: 'server', tag: 20, type: 'string' },
   { name: 'port', tag: 40, type: 'uint32' },
   { name: 'url', tag: 50, type: 'string' },
+  { name: 'httpsPort', tag: 80, type: 'uint32' },
+  { name: 'httpsDomain', tag: 90, type: 'string' },
 ]);
 
 const OIDB_PRIVATE_FILE_DOWNLOAD_RESP_BODY = message([
