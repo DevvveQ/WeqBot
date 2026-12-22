@@ -13,11 +13,12 @@
 //   - 0xCD4_1 三端都不签。
 //   - 0xFE1_2 Linux 不签、Windows 签（macOS 实测前跟 Windows）。
 
-import { message } from '../../protobuf';
+import { decode, message, type ProtoMessage } from '../../protobuf';
 import { invokeOidb, invokeTrpc, type OidbSpec, type TrpcSpec } from '../invoke';
 import { toInt } from '../shared';
 import { requireInt32, requireUint32 } from '../write-validation';
 import type { OidbNative, TrpcNative } from '../../transport';
+import { BATTERY_STATUS, WEATHER_STATUS, type WeatherStatusDetails } from './status-business';
 
 // ───────────────────────── 设置在线 / 自定义状态 ─────────────────────────
 
@@ -273,11 +274,22 @@ const CONTACT_STATUS_REQ = message([
   { name: 'includeDetails', tag: 4, type: 'uint32' },
   { name: 'socialSwitch', tag: 6, type: 'uint32', force: true },
 ]);
+const CONTACT_STATUS_WEATHER = message([
+  { name: 'condition', tag: 1, type: 'string' },
+  { name: 'conditionCode', tag: 2, type: 'string' },
+  { name: 'regionCode', tag: 3, type: 'uint32' },
+  { name: 'observedAt', tag: 4, type: 'uint32' },
+  { name: 'city', tag: 5, type: 'string' },
+  { name: 'district', tag: 6, type: 'string' },
+  { name: 'temperature', tag: 7, type: 'string' },
+  { name: 'tip', tag: 9, type: 'string' },
+]);
 const CONTACT_STATUS_RESP = message([
   { name: 'uid', tag: 1, type: 'string' },
   { name: 'status', tag: 2, type: 'int32' },
   { name: 'extStatus', tag: 10, type: 'int32' },
-  { name: 'custom', tag: 14, type: STATUS_CUSTOM_EXT },
+  { name: 'batteryStatus', tag: 11, type: 'uint32' },
+  { name: 'details', tag: 14, type: 'bytes' },
   { name: 'effectiveStatus', tag: 17, type: 'int32' },
   { name: 'alternateUid', tag: 21, type: 'string' },
 ]);
@@ -285,6 +297,45 @@ const CONTACT_STATUS_RESP = message([
 export interface ContactOnlineStatus extends UserOnlineStatus {
   uid: string;
   customStatus?: { faceId: number; text: string; faceType: number };
+  weather?: WeatherStatusDetails;
+  battery?: { percent: number; charging: boolean };
+}
+
+function decodeDetails(schema: ProtoMessage, bytes: unknown): Record<string, unknown> | undefined {
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) return undefined;
+  try {
+    return decode(schema, bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+function contactWeather(bytes: unknown): WeatherStatusDetails | undefined {
+  const raw = decodeDetails(CONTACT_STATUS_WEATHER, bytes);
+  if (!raw) return undefined;
+  const condition = typeof raw.condition === 'string' ? raw.condition : '';
+  const city = typeof raw.city === 'string' ? raw.city : '';
+  const district = typeof raw.district === 'string' ? raw.district : '';
+  const tip = typeof raw.tip === 'string' ? raw.tip : '';
+  if (!condition && !city && !district && !tip) return undefined;
+  return {
+    condition,
+    conditionCode: typeof raw.conditionCode === 'string' ? raw.conditionCode : '',
+    regionCode: toInt(raw.regionCode),
+    observedAt: toInt(raw.observedAt),
+    city,
+    district,
+    temperature: toInt(raw.temperature),
+    tip,
+  };
+}
+
+function contactBattery(value: unknown): { percent: number; charging: boolean } | undefined {
+  if (value === undefined || value === null) return undefined;
+  const raw = toInt(value);
+  const percent = raw & 0x7f;
+  if (percent > 100) return undefined;
+  return { percent, charging: (raw & 0x80) !== 0 };
 }
 
 export namespace GetContactOnlineStatus {
@@ -306,17 +357,27 @@ export namespace GetContactOnlineStatus {
     const status = body.effectiveStatus ?? body.status;
     if (typeof uid !== 'string' || !uid || status === undefined) return null;
     const rawStatus = toInt(status);
-    const custom = body.custom as Record<string, unknown> | undefined;
     const extStatus = toInt(body.extStatus);
+    const details = body.details;
+    const custom = extStatus === 2000 ? decodeDetails(STATUS_CUSTOM_EXT, details) : undefined;
+    const weather = extStatus === WEATHER_STATUS ? contactWeather(details) : undefined;
+    const battery = extStatus === BATTERY_STATUS ? contactBattery(body.batteryStatus) : undefined;
     return {
       uid,
       // 0x116c_1 返回 Android AppRuntime.Status 的 online=11，WeQ 使用 10。
       status: rawStatus === 11 ? 10 : rawStatus,
       extStatus,
-      customStatus:
-        extStatus === 2000 && typeof custom?.text === 'string'
-          ? { text: custom.text, faceId: toInt(custom.faceId), faceType: toInt(custom.faceType) }
-          : undefined,
+      ...(extStatus === 2000 && custom && typeof custom.text === 'string'
+        ? {
+            customStatus: {
+              text: custom.text,
+              faceId: toInt(custom.faceId),
+              faceType: toInt(custom.faceType),
+            },
+          }
+        : {}),
+      ...(weather ? { weather } : {}),
+      ...(battery ? { battery } : {}),
     };
   }
 
