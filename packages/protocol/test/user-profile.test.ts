@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decode, encode } from '../src/protobuf';
+import { decode, encode, message } from '../src/protobuf';
 import { GetContactOnlineStatus } from '../src/oidb/profile/status';
 import {
   deserializeProfile,
@@ -132,12 +132,80 @@ test('好友只设置文字时允许线上回包省略表情字段', () => {
     uid: 'u_peer',
     status: 11,
     extStatus: 2000,
-    custom: { text: '在看书' },
+    details: encode(
+      message([
+        { name: 'faceId', tag: 1, type: 'uint32' },
+        { name: 'text', tag: 2, type: 'string' },
+        { name: 'faceType', tag: 3, type: 'uint32' },
+      ]),
+      { text: '在看书' },
+    ),
   });
   assert.deepEqual(GetContactOnlineStatus.deserialize(decode(schema, bytes)), {
     uid: 'u_peer',
     status: 10,
     extStatus: 2000,
     customStatus: { faceId: 0, faceType: 0, text: '在看书' },
+  });
+});
+
+test('解析 0x116c_1 的今日天气详情与我的电量字段', () => {
+  const schema = GetContactOnlineStatus.respSchema;
+  const details = encode(
+    message([
+      { name: 'condition', tag: 1, type: 'string' },
+      { name: 'conditionCode', tag: 2, type: 'string' },
+      { name: 'regionCode', tag: 3, type: 'uint32' },
+      { name: 'observedAt', tag: 4, type: 'uint32' },
+      { name: 'city', tag: 5, type: 'string' },
+      { name: 'district', tag: 6, type: 'string' },
+      { name: 'temperature', tag: 7, type: 'string' },
+      { name: 'tip', tag: 9, type: 'string' },
+    ]),
+    {
+      condition: '霾',
+      conditionCode: '208',
+      regionCode: 510781,
+      observedAt: 1797954228,
+      city: '绵阳',
+      district: '江油',
+      temperature: '2',
+      tip: '明天天空晴朗光线足，天凉秋裤要加身。',
+    },
+  );
+  const weather = encode(schema, {
+    uid: 'u_peer',
+    status: 11,
+    extStatus: 1030,
+    details,
+    effectiveStatus: 11,
+  });
+  assert.deepEqual(GetContactOnlineStatus.deserialize(decode(schema, weather)), {
+    uid: 'u_peer',
+    status: 10,
+    extStatus: 1030,
+    weather: {
+      condition: '霾',
+      conditionCode: '208',
+      regionCode: 510781,
+      observedAt: 1797954228,
+      city: '绵阳',
+      district: '江油',
+      temperature: 2,
+      tip: '明天天空晴朗光线足，天凉秋裤要加身。',
+    },
+  });
+  const battery = encode(schema, {
+    uid: 'u_peer',
+    status: 11,
+    extStatus: 1000,
+    batteryStatus: 0x80 | 40,
+    effectiveStatus: 11,
+  });
+  assert.deepEqual(GetContactOnlineStatus.deserialize(decode(schema, battery)), {
+    uid: 'u_peer',
+    status: 10,
+    extStatus: 1000,
+    battery: { percent: 40, charging: true },
   });
 });
