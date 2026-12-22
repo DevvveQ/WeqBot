@@ -6,7 +6,7 @@
  *   session   会话 uin / uid（群聊=群号，私聊=对方）
  *   elements  元素列表（按 ELEM schema 解码，装扮/发送者信息 elem 已剔除；
  *             text/at/face 元素提升为 codec 风格 { kind, ... }）
- *   dress     装扮：bubble / font / widget（font 优先 font1，回退 font2 字节交换转换）
+ *   dress     装扮：bubble / font / widget（font 来自 tag 15，tag 56 是铭牌）
  */
 
 import { inflateSync } from 'node:zlib';
@@ -40,10 +40,11 @@ import { specialFallbackKind } from './special-fallback';
 export interface DecodedDress {
   /** 气泡 itemId，无则为 0（elem tag 9.1）。 */
   bubble: number;
-  /** 字体 itemId：优先 font1（generalFlags tag 19.56），回退 font2 字节交换转换（tag 19.15）。 */
+  /** 字体 itemId：取 generalFlags.19.15 的低 16 位交换字节。 */
   font: number;
-  /** 个性字体原始字段，保留类型和字号特效标识。 */
+  /** 铭牌 ID（19.56），保留原字段名供转发。 */
   fontId1Raw?: number;
+  /** 个性字体原始字段，保留类型和字号特效标识。 */
   fontId2Raw?: number;
   /** 字号原始值（generalFlags tag 19.34）。 */
   fontSizeRaw?: number;
@@ -51,8 +52,8 @@ export interface DecodedDress {
   widget: number;
 }
 
-/** 41531 式回退字体：低 16 位字节序交换后才是真实 font_id。 */
-function decodeFallbackFontId(stored: number): number {
+/** 41531 字体：低 16 位字节序交换后才是真实 font_id。 */
+function decodePackedFontId(stored: number): number {
   if (!stored) return 0;
   return ((stored & 0xff) << 8) | ((stored >>> 8) & 0xff);
 }
@@ -711,7 +712,7 @@ function liftElem(
       const font1 = gf.font?.fontId1 ?? 0;
       const font2 = gf.font?.fontId2 ?? 0;
       const fontSize = gf.font?.flag34 ?? 0;
-      dress.font = font1 !== 0 ? font1 : decodeFallbackFontId(font2);
+      dress.font = decodePackedFontId(font2);
       if (font1) dress.fontId1Raw = font1;
       else delete dress.fontId1Raw;
       if (font2) dress.fontId2Raw = font2;

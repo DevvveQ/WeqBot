@@ -603,7 +603,7 @@ export const INLINE_KEYBOARD_GROUP: ProtoMessage = message([
 /** commonElem(serviceType=46).pbElem 顶层。 */
 export const INLINE_KEYBOARD_PB: ProtoMessage = message([f('group', 1, INLINE_KEYBOARD_GROUP)]);
 /**
- * generalFlags(37).font —— 名字沿用最早观测到的字体语义（15/56 确实是字体 id），
+ * generalFlags(37).font —— 名字沿用最早观测到的字体语义（15 是打包字体，56 是铭牌 ID），
  * 但**这一格实际还承载别的东西**：位置共享消息的 generalFlags.19 里塞的是一组
  * 业务参数（19.4 / 19.51 / 19.66 / 19.79 / 19.107 …），跟字体无关。
  *
@@ -625,7 +625,7 @@ export const FONT_INFO: ProtoMessage = message([
   f('flag52', 52, 'uint32'),
   f('flag54', 54, 'uint32', { force: true }),
   f('flag55', 55, 'uint32', { force: true }),
-  // 真机在「有字体但走回退槽」时也会把这个 0 写出来（抓包 `.56 = 0`），属于骨架。
+  // 铭牌字段沿用历史名称，部分客户端显式写入零。
   f('fontId1', 56, 'uint32', { force: true }),
   f('flag58', 58, 'uint32'),
   f('flag61', 61, 'uint32'),

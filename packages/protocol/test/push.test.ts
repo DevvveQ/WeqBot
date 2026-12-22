@@ -69,7 +69,9 @@ function envelope(messages: Record<string, unknown>[]): Uint8Array {
 
 test('MsgPush 解出群消息、文本与装扮', () => {
   const events = decodePushBody(
-    envelope([groupMessage({ text: '你好', bubble: 123, widget: 7, font: 54981 })]),
+    envelope([
+      groupMessage({ text: '你好', bubble: 123, widget: 7, font: 20671, fontId2Raw: 116182 }),
+    ]),
   );
 
   assert.equal(events.length, 1);
@@ -80,8 +82,21 @@ test('MsgPush 解出群消息、文本与装扮', () => {
   assert.equal(event.message.session.name, '测试群');
   assert.equal(event.message.sender.uin, 10001);
   assert.equal(event.message.sender.name, '群名片');
-  assert.deepEqual(event.message.dress, { bubble: 123, font: 54981, widget: 7, fontId1Raw: 54981 });
+  assert.deepEqual(event.message.dress, {
+    bubble: 123,
+    font: 54981,
+    widget: 7,
+    fontId1Raw: 20671,
+    fontId2Raw: 116182,
+  });
   assert.deepEqual(event.message.elements, [{ kind: 'text', textContent: '你好' }]);
+});
+
+test('MsgPush 只有铭牌时保留原值，不把它当作字体', () => {
+  const [event] = decodePushBody(envelope([groupMessage({ text: '你好', font: 20671 })]));
+  assert.ok(event && event.kind === 'message');
+  assert.equal(event.message.dress.font, 0);
+  assert.equal(event.message.dress.fontId1Raw, 20671);
 });
 
 test('MsgPush 保留默认字体的大小字标志', () => {
