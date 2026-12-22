@@ -244,7 +244,8 @@ function liftEmojiBounceElem(pb: {
   };
 }
 
-// 超级表情后可能附带同名文本，只有 pbReserve.1 同时带对应升级提示才隐藏。
+// serviceType=37 表情（含省略 tag 4 的旧样本）后可能附带同名兼容文本；
+// 对方客户端会直接按 faceText.slice(1) 拼升级提示，因此 "[名称]" 会生成 "]]"。
 function isSuperFaceFallback(
   text: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
@@ -252,9 +253,11 @@ function isSuperFaceFallback(
   if (
     previous?.kind !== 'face' ||
     previous.subType !== 3 ||
-    previous.superEmojiFlag1 !== 1 ||
     typeof text.str !== 'string' ||
-    !text.str.startsWith('/') ||
+    !(
+      text.str.startsWith('/') ||
+      (text.str.length > 2 && text.str.startsWith('[') && text.str.endsWith(']'))
+    ) ||
     text.str !== previous.faceText ||
     !(text.pbReserve instanceof Uint8Array)
   )

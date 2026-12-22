@@ -319,6 +319,43 @@ test('超级表情去掉紧邻的升级提示，保留手打同名文字与普�
   assert.equal(decoded([sticker, plain]).length, 2);
   assert.equal(decoded([sticker, plain, fallback]).length, 3);
   assert.equal(decoded([sticker, { text: { str: '正文', pbReserve } }]).length, 2);
+  const bracketStr = '[休假了]';
+  const bracketFace = { faceId: 497, faceText: bracketStr, superEmojiFlag1: 1 };
+  const bracketSticker = {
+    commonElem: { serviceType: 37, pbElem: encode(FACE_ELEM, bracketFace) },
+  };
+  const bracketReserve = encode(TEXT_PB_RESERVE, {
+    fallbackText: '[休假了]]请使用最新版手机QQ体验新功能',
+  });
+  assert.deepEqual(
+    decoded([bracketSticker, { text: { str: bracketStr, pbReserve: bracketReserve } }]),
+    [{ kind: 'face', subType: 3, ...bracketFace }],
+  );
+  assert.equal(decoded([bracketSticker, { text: { str: bracketStr } }]).length, 2);
+  const emptyBracketFace = { faceId: 497, faceText: '[]', superEmojiFlag1: 1 };
+  assert.equal(
+    decoded([
+      { commonElem: { serviceType: 37, pbElem: encode(FACE_ELEM, emptyBracketFace) } },
+      {
+        text: {
+          str: '[]',
+          pbReserve: encode(TEXT_PB_RESERVE, { fallbackText: '[]]请使用最新版手机QQ体验新功能' }),
+        },
+      },
+    ]).length,
+    2,
+  );
+  const noFlagFace = { faceId: 476, AniStickerId: '0', faceText: '/不是吧' };
+  const noFlagReserve = encode(TEXT_PB_RESERVE, {
+    fallbackText: '[不是吧]请使用最新版手机QQ体验新功能',
+  });
+  assert.deepEqual(
+    decoded([
+      { commonElem: { serviceType: 37, pbElem: encode(FACE_ELEM, noFlagFace) } },
+      { text: { str: '/不是吧', pbReserve: noFlagReserve } },
+    ]),
+    [{ kind: 'face', subType: 3, ...noFlagFace }],
+  );
   const normal = { faceId: 264, faceText: '/捂脸' };
   assert.deepEqual(
     decoded([
@@ -329,6 +366,18 @@ test('超级表情去掉紧邻的升级提示，保留手打同名文字与普�
       { kind: 'text', textContent: 'dq吗' },
       { kind: 'face', subType: 2, ...normal },
     ],
+  );
+  assert.equal(
+    decoded([
+      {
+        commonElem: {
+          serviceType: 33,
+          pbElem: encode(FACE_COMMON_PB, { faceId: 497, faceText: str }),
+        },
+      },
+      fallback,
+    ]).length,
+    2,
   );
 });
 
