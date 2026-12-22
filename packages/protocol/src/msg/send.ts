@@ -5,7 +5,6 @@
  *   群聊       routingHead.grp.groupCode          + contentHead { type:1, subType:0, c2cCmd:0 }
  *   私聊文本（有 UID）routingHead.c2c.uid         + contentHead { type:1, subType:0, c2cCmd:0 }
  *                                                 + syncCookie.msgFlag（field 6）
- *                                                 + 前置装扮元素（fields 37 / 9）
  *   其余私聊   routingHead.c2c.{uin,uid?}          + contentHead { type:1, c2cCmd:11 }
  *                                                 + ctrl.msgFlag（field 12）
  *   群临时会话 routingHead.grpTmp{groupUin,toUid} + contentHead { type:1, subType:0, c2cCmd:0 }
@@ -267,7 +266,8 @@ function resolveRouting(params: SendMessageParams): RoutingPlan {
       contentHead: { type: 1, subType: 0, c2cCmd: 0 },
       requestSchema: SEND_MESSAGE_REQUEST_TEMP,
       timestampField: null,
-      includeDefaultDress: true,
+      // 纯文本不附带硬编码默认装扮，避免被服务端和接收侧误判为 Android；显式装扮仍由 buildDressElems 写入。
+      includeDefaultDress: !params.elements.every((element) => element.kind === 'text'),
     };
   }
 
@@ -282,7 +282,6 @@ function resolveRouting(params: SendMessageParams): RoutingPlan {
         contentHead: { type: 1, subType: 0, c2cCmd: 0 },
         requestSchema: SEND_MESSAGE_REQUEST_TEMP,
         timestampField: 'syncCookie',
-        includeDefaultDress: true,
       };
     }
     return {

@@ -19,20 +19,30 @@ test('PbSendMsg 私聊纯文本按 QQ 编码 UID 路由、零值与装扮元素'
   };
 
   const requestHead = '0a0a0a081206755f746573741206080110001800';
+  const plainBodyAndTail = '1a0a0a0812060a040a026869200528073202087b';
+  assert.equal(
+    Buffer.from(buildSendRequest(params).bytes).toString('hex'),
+    `${requestHead}${plainBodyAndTail}`,
+  );
+  assert.equal(
+    Buffer.from((await buildSendRequestWithMedia(params)).bytes).toString('hex'),
+    `${requestHead}${plainBodyAndTail}`,
+  );
+
+  // 显式字体不附带默认的 flag16=0 与 bubble(id=0)，仅保留字体本身需要的字段。
   const remainingFields =
     'c80200980302a00308b00300b80300c00300b80402c00400' +
-    'ca040a0800100018002000380080060012044a02080012060a040a026869200528073202087b';
+    'ca040a0800100018002000380080060012060a040a026869200528073202087b';
 
   // 核对字号字段 37.19.15 和 37.19.34、显式零值以及两个请求构造入口。
   for (const { dress, bodyStart, sizeField = '900200' } of [
-    { dress: undefined, bodyStart: '1a580a561246aa024308008001008801009a013878808004' },
     {
       dress: { fontId2Raw: 0x01010000 },
-      bodyStart: '1a590a571247aa024408008001008801009a01397880808408',
+      bodyStart: '1a500a4e1244aa024108008801009a01397880808408',
     },
     {
       dress: { fontId2Raw: 0x00020acd, fontSizeRaw: 2000 },
-      bodyStart: '1a590a571247aa024408008001008801009a013978cd9508',
+      bodyStart: '1a500a4e1244aa024108008801009a013978cd9508',
       sizeField: '9002d00f',
     },
   ]) {
@@ -167,7 +177,7 @@ test('四枚分歧超级表情发送目录贴纸 8，并与真实收包字段对
   );
 });
 
-test('PbSendMsg group text includes the default dress elements before the text', async () => {
+test('PbSendMsg group plain text omits default dress elements unless explicitly set', async () => {
   const { bytes } = await buildSendRequestWithMedia({
     groupId: 123,
     elements: [{ kind: 'text', textContent: 'hi' }],
@@ -177,10 +187,19 @@ test('PbSendMsg group text includes the default dress elements before the text',
 
   assert.equal(
     Buffer.from(bytes).toString('hex'),
-    '0a041202087b12060801100018001a580a561246aa024308008001008801009a0138' +
-      '78808004c80100f00100f80100900200c80200980302a00308b00300b80300c00300b80402c00400' +
-      'ca040a0800100018002000380080060012044a02080012060a040a02686920052807',
+    '0a041202087b12060801100018001a0a0a0812060a040a02686920052807',
   );
+
+  const nonText = await buildSendRequestWithMedia({
+    groupId: 123,
+    elements: [{ kind: 'face', faceId: 14 }],
+    clientSequence: 5,
+    random: 7,
+  });
+  const nonTextBody = decode(SEND_MESSAGE_REQUEST, nonText.bytes)
+    .messageBody as RawMessageBody['body'];
+  assert.ok(nonTextBody?.richText?.elems?.some((elem) => elem.generalFlags));
+  assert.ok(nonTextBody?.richText?.elems?.some((elem) => elem.bubble));
 });
 
 test('PbSendMsg group messages encode an increasing client sequence by default', () => {

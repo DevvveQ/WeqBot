@@ -1161,7 +1161,7 @@ export function swapFontId16(itemId: number): number {
  * 装扮 → **前置**的装扮 elems（真机抓包里它们排在正文元素之前）。
  *
  * `generalFlags` 同时承载字体与挂件，气泡单独一个 elem。
- * 群聊和有 UID 的纯文本私聊启用 `includeDefaultDress`，使用默认值填充这两个元素。
+ * 群聊非纯文本启用 `includeDefaultDress`，使用默认值填充这两个元素；纯文本仅在显式携带装扮时写入。
  */
 export function buildDressElems(
   dress: SendDress | undefined,
