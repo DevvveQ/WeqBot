@@ -4,7 +4,7 @@
 >
 > 纯协议独立bot框架，非常美味欢迎品鉴
 
-入门与使用请参考[文档站](https://weq-devs.github.io/WeqBotDocs/)：
+入门与使用请参考[文档站](https://devvveq.github.io/WeqBotDocs/)：
 下载安装、登录与凭据、配置、运行原理、事件推送、OneBot 接口。
 
 ### OneBot 发送字体
@@ -25,10 +25,10 @@
 
 ### 开发
 
-修改文档时，先推送 [WeqBotDocs](https://github.com/weq-devs/WeqBotDocs) 的提交，再更新主仓里的 `docs` 指针。CI 会递归检出子模块。
+修改文档时，先推送 [WeqBotDocs](https://github.com/DevvveQ/WeqBotDocs) 的提交，再更新主仓里的 `docs` 指针。CI 会递归检出子模块。
 
 ```bash
-git clone --recurse-submodules https://github.com/weq-devs/WeqBot.git
+git clone --recurse-submodules https://github.com/DevvveQ/WeqBot.git
 cd WeqBot
 pnpm install
 pnpm dev

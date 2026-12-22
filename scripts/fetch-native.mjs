@@ -5,7 +5,7 @@
  * 权限助手与装扮资源 `.dat` 不搬（WeqBot 不做长期授权，也不渲染装扮）。
  *
  * 二进制**不入库**：仓库里只留加载器与布局约定，二进制由 native 私仓
- * `weq-devs/nt_helper` 构建后发布到公开仓 `weq-devs/nt_helper_release`，这里按需取回。
+ * `DevvveQ/nt_helper` 构建后发布到公开仓 `DevvveQ/nt_helper_release`，这里按需取回。
  *
  * **默认不是 latest，而是 `native/pinned.json` 里锚定的那个 tag**：WeqBot 的代码是照着
  * 某一份 native 构建写的（类型、能力由它决定），跟着 latest 漂会在「代码已经用到新字段、
@@ -32,7 +32,7 @@
  *   pnpm native:fetch --dry-run            # 只打印将要写入的文件
  *
  * 环境变量：
- *   NT_HELPER_RELEASE_REPO      发布仓，默认 weq-devs/nt_helper_release
+ *   NT_HELPER_RELEASE_REPO      发布仓，默认 DevvveQ/nt_helper_release
  *   NT_HELPER_RELEASE_BASE_URL  下载前缀（镜像 / 代理），默认 GitHub Releases
  *   NT_HELPER_VERSION           钉死 tag（等价于 --version；CI 里临时试构建用）
  *   NT_HELPER_RETRIES           单次请求最多尝试几次，默认 8（含第一次）

@@ -10,7 +10,7 @@
  * dist / .release 等产物目录）。pnpm-lock.yaml 不动 —— 下次 `pnpm i` 自然对齐。
  *
  * `docs/` 现在是主仓 workspace 里的独立包，所以一起改。将来它变成
- * `weq-devs/WeqBotDocs` 的 submodule 后，脚本会通过 `.gitmodules` 识别并自动跳过：
+ * `DevvveQ/WeqBotDocs` 的 submodule 后，脚本会通过 `.gitmodules` 识别并自动跳过：
  * 往 submodule 里写文件会让主仓多出「未提交的 submodule 改动」，很容易被误提交或
  * 被 `git checkout` 静默丢掉。
  */

@@ -4,7 +4,7 @@
  *
  * 为什么要有这一层：
  *
- *   - 文档站（`weq-devs/WeqBotDocs`）是独立仓库，读不到 `@weqbot/onebot` 的源码；
+ *   - 文档站（`DevvveQ/WeqBotDocs`）是独立仓库，读不到 `@weqbot/onebot` 的源码；
  *     它只消费 `schema/onebot-actions.json` 这份快照。
  *   - 快照**提交在主仓**，不是提交在文档仓。这样「改了 action」和「更新了文档数据」
  *     是同一个 PR 里的两行改动，漂移在 CI 里直接红灯，不用等谁记得去同步 submodule。
