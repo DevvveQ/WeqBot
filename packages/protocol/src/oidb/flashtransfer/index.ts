@@ -52,7 +52,7 @@ export {
   FLASH_APPID_PNG_THUMB,
   FLASH_APPID_JPG_THUMB,
 } from './file-id';
-export { fileTypeCode } from './file-type';
+export { fileTypeCode, FLASH_FOLDER_FORMAT_CODE } from './file-type';
 export type { FlashFileTypeCode } from './file-type';
 
 export {

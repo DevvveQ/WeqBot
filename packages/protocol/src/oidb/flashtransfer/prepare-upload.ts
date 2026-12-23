@@ -22,7 +22,7 @@ export interface PrepareUploadParams {
   fileSize: number;
   /** 40 hex。 */
   sha1: string;
-  /** fileset 内序号(1,2,3...),与 0x93d0 commit f6 一致。 */
+  /** fileset 内全局序号(含目录占位；1,2,3...),与 0x93d0 commit f6 一致。 */
   fileIndex: number;
   /** 格式码:与 commit f7 一致(mp4=2, rar/zip=4)。 */
   formatCode: number;

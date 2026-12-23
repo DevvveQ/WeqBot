@@ -1,10 +1,12 @@
 // OIDB 0x93cf_1 — 申请创建 fileSet(闪传上传起点)。
-// 请求 f1=1, f2=FileInfo{fileName,origName,fileType=1,size,uploader,...}, f3=上传场景码, f4=有效期。
+// 请求 f1=1, f2=FileInfo{fileName,origName,fileCount,size,uploader,...}, f3=上传场景码, f4=有效期。
 // 响应 f1=filesetUuid, f2=uploadKey(同 f1), f3=上传/分享 URL(qfile.qq.com/q/<code>),
 // f4=expire, f5=ttl。subCommand=1, reserved=0。
 //
 // 实机抓包(2026-10)确认: f3 是**上传场景码**(同 NapCat 的 uploadSceneType,
 // AIO 文件选择器 = 10),不是文件类型;f4 是有效期秒数(新内核要求,缺失会失败)。
+// 嵌套文件夹抓包(2026-12): FileInfo.f4=实际文件数(不含目录),f16 多文件/文件夹=2、
+// 单文件=1;有效期 90 天 = 7776000 秒。
 
 import { invokeOidb, type OidbSpec } from '../invoke';
 import { toInt } from '../shared';
@@ -21,6 +23,10 @@ export interface ApplyFilesetParams {
   fileName: string;
   origName: string;
   fileSize: number;
+  /** 实际文件数量（不含目录条目），写入 FileInfo.f4；缺省 1。 */
+  fileCount?: number;
+  /** 是否含目录条目（目录只登记在 0x93d0，不传字节）。 */
+  hasDirectories?: boolean;
   /** 上传场景码(实机 AIO 文件选择器 = 10)。 */
   uploadSceneType: number;
   /** 文件集有效期(秒)。缺省 1209600(14 天);可选 90/180 天。 */
@@ -55,7 +61,7 @@ export namespace ApplyFileset {
     fileInfo: {
       fileName: p.fileName,
       origName: p.origName,
-      fileType: 1,
+      fileCount: p.fileCount ?? 1,
       fileSize: BigInt(p.fileSize),
       uploader: {
         uin: p.uploader.uin,
@@ -63,7 +69,8 @@ export namespace ApplyFileset {
         uid: p.uploader.uid,
         field4: {},
       },
-      field16: 1,
+      // 抓包：4 文件 + 子目录的文件夹闪传为 2，单文件为 1。
+      field16: (p.fileCount ?? 1) > 1 || p.hasDirectories ? 2 : 1,
       field20: 0,
       field21: 0,
       field23: 0,

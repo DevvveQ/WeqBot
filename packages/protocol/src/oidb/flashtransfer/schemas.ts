@@ -213,7 +213,8 @@ export const FLASH_UPLOAD_FILE_INFO24 = message([
 export const FLASH_UPLOAD_FILE_INFO = message([
   { name: 'fileName', tag: 2, type: 'string' },
   { name: 'origName', tag: 3, type: 'string' },
-  { name: 'fileType', tag: 4, type: 'uint32' },
+  /** 实际文件数（不含目录条目）；抓包 4 文件 = 4。 */
+  { name: 'fileCount', tag: 4, type: 'uint32' },
   { name: 'fileSize', tag: 5, type: 'uint64' },
   { name: 'uploader', tag: 10, type: FLASH_UPLOADER },
   { name: 'field16', tag: 16, type: 'uint32' },
@@ -244,7 +245,8 @@ export const FLASH_COMMIT_FILE_INFO = message([
   { name: 'filesetUuid', tag: 1, type: 'string' },
   { name: 'fileUuid', tag: 2, type: 'string' },
   { name: 'field3', tag: 3, type: 'uint32', force: true },
-  { name: 'field4', tag: 4, type: FLASH_EMPTY },
+  /** 直接父目录 UUID；根级为空串。 */
+  { name: 'field4', tag: 4, type: 'string', force: true },
   { name: 'field5', tag: 5, type: 'uint32', force: true },
   { name: 'field6', tag: 6, type: 'uint32', force: true },
   { name: 'formatCode', tag: 7, type: 'uint32', force: true },
@@ -253,7 +255,8 @@ export const FLASH_COMMIT_FILE_INFO = message([
   { name: 'field10', tag: 10, type: 'uint32', force: true },
   { name: 'fileSize', tag: 11, type: 'uint64' },
   { name: 'field12', tag: 12, type: 'uint32', force: true },
-  { name: 'field24', tag: 24, type: FLASH_EMPTY },
+  /** 祖先序号路径链（如 `2_6_`）；根级为空串。 */
+  { name: 'field24', tag: 24, type: 'string', force: true },
 ]);
 
 export const FLASH_COMMIT_FILE_REQ = message([
