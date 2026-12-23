@@ -14,7 +14,7 @@ import {
   requiredString,
 } from '../action-registry';
 import { MAX_FILESETS_LIMIT } from '../limits';
-import type { FlashFileItem } from '../backend';
+import type { FlashChangeRecord, FlashFileItem } from '../backend';
 import type { JsonObject } from '../types';
 
 function flashFileOut(file: FlashFileItem) {
@@ -26,6 +26,17 @@ function flashFileOut(file: FlashFileItem) {
     share_url: file.shareUrl,
     file_id: file.fileId,
     download_url: file.downloadUrl,
+  };
+}
+
+function flashChangeOut(record: FlashChangeRecord) {
+  return {
+    nickname: record.actor.nickname,
+    avatar_url: record.actor.avatarUrl,
+    description: record.description,
+    action: record.action,
+    timestamp: record.timestamp,
+    batch_id: record.batchId,
   };
 }
 
@@ -108,6 +119,16 @@ export const FLASH_TRANSFER_ACTIONS = [
         (await ctx.backend.flashTransfer!.getFilesetInfo(id)).map(flashFileOut),
     },
     { available: (backend) => typeof backend.flashTransfer?.getFilesetInfo === 'function' },
+  ),
+  defineAction(
+    {
+      name: 'get_flash_change_records',
+      summary: '获取闪传变更记录',
+      parse: (raw) => ({ filesetId: filesetId(raw) }),
+      run: async ({ filesetId: id }, ctx) =>
+        (await ctx.backend.flashTransfer!.getChangeRecords!(id)).map(flashChangeOut),
+    },
+    { available: (backend) => typeof backend.flashTransfer?.getChangeRecords === 'function' },
   ),
   defineAction(
     {

@@ -702,7 +702,17 @@ export interface CollectionBackend {
   list(category?: number, count?: number): Promise<unknown>;
 }
 
-/** 闪传（0x93CF / 0x93D0 / 0x93D1 / 0x93D2 / 0x93D3 / 0x93D7 / 0x9407 / 0x9427）。 */
+export interface FlashChangeRecord {
+  actor: { nickname: string; avatarUrl: string };
+  description: string;
+  /** 1=新建文件集，2=添加文件，3=删除文件，4=管理操作。 */
+  action: number;
+  /** Unix 秒。 */
+  timestamp: number;
+  batchId: string;
+}
+
+/** 闪传（0x93CF / 0x93D0 / 0x93D1 / 0x93D2 / 0x93D3 / 0x93D7 / 0x9407 / 0x9427 / 0x9C8B）。 */
 export interface FlashTransferBackend {
   createTask(
     files: Array<{ path: string; name?: string }>,
@@ -710,6 +720,7 @@ export interface FlashTransferBackend {
     thumbPath?: string,
   ): Promise<{ filesetId: string; shareUrl: string }>;
   getFilesetInfo(filesetId: string): Promise<FlashFileItem[]>;
+  getChangeRecords?(filesetId: string): Promise<FlashChangeRecord[]>;
   listFilesets(): Promise<FlashFileItem[]>;
   listFilesetsPage?(params: { cursor?: Uint8Array; limit?: number }): Promise<{
     items: FlashFileItem[];

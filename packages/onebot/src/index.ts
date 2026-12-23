@@ -80,6 +80,7 @@ export {
 export {
   NotImplementedError,
   describeBackend,
+  type FlashChangeRecord,
   type FlashFileItem,
   type FlashTransferBackend,
   type ForwardMessageNode,

@@ -47,6 +47,15 @@ const flashStub: NonNullable<OneBotBackend['flashTransfer']> = {
     },
   ],
   listFilesets: async () => [],
+  getChangeRecords: async () => [
+    {
+      actor: { nickname: 'H3CoF6', avatarUrl: 'https://qh.qlogo.cn/avatar' },
+      description: '添加文件：1 项 · 共 4.01 MB',
+      action: 2,
+      timestamp: 1798025884,
+      batchId: 'batch-1',
+    },
+  ],
   getShareLink: async () => 'https://qfile.qq.com/q/code',
   deleteFile: async () => {},
   renameFile: async () => {},
@@ -61,6 +70,7 @@ test('没有 flashTransfer 能力时闪传 action 全部跳过', async () => {
     'create_flash_task',
     'get_fileset_info',
     'get_flash_file_list',
+    'get_flash_change_records',
     'list_filesets',
     'list_filesets_page',
     'get_share_link',
@@ -187,6 +197,27 @@ test('文件集字段名对齐 SnowLuma，send_flash_msg 返回 0 占位', async
     makeContext(backend),
   );
   assert.equal(missing.retcode, 1400);
+});
+
+test('get_flash_change_records 返回变更记录与操作人', async () => {
+  const backend = makeBackend({ flashTransfer: flashStub });
+  const registry = new ActionRegistry();
+  registerActions(registry, backend);
+  const response = await registry.call(
+    'get_flash_change_records',
+    { fileset_id: 'fs-1' },
+    makeContext(backend),
+  );
+  assert.deepEqual(response.data, [
+    {
+      nickname: 'H3CoF6',
+      avatar_url: 'https://qh.qlogo.cn/avatar',
+      description: '添加文件：1 项 · 共 4.01 MB',
+      action: 2,
+      timestamp: 1798025884,
+      batch_id: 'batch-1',
+    },
+  ]);
 });
 
 test('get_fileset_id 透传分享码并返回 fileset_id', async () => {

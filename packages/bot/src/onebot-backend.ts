@@ -113,6 +113,7 @@ import {
   GetProfileLike,
   GetQqShowUrl,
   GetFilesetDetail,
+  GetFilesetChangeRecords,
   GetFlashDownload,
   GetFlashDownloadUrl,
   GetUnidirectionalFriendList,
@@ -1941,6 +1942,9 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
           fileId: entry.fileId,
           downloadUrl: entry.downloadUrl,
         }));
+      },
+      async getChangeRecords(filesetId) {
+        return GetFilesetChangeRecords.invoke(nt, sessionId, { filesetUuid: filesetId });
       },
       async listFilesets() {
         const entries = await ListFilesets.invoke(nt, sessionId, {});

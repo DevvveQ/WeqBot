@@ -2,9 +2,9 @@
   "version": 1,
   "generatedFrom": "packages/onebot/src/actions",
   "totals": {
-    "actions": 215,
+    "actions": 216,
     "groups": 14,
-    "withParams": 195
+    "withParams": 196
   },
   "deniedActions": [
     "send_redbag",
@@ -4783,6 +4783,35 @@
           "name": "get_flash_file_list",
           "summary": "获取闪传文件列表",
           "description": "获取闪传文件列表",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "fileset_id": {
+                "type": "string",
+                "description": "闪传文件集 id"
+              }
+            },
+            "required": [
+              "fileset_id"
+            ],
+            "additionalProperties": true
+          },
+          "params": [
+            "fileset_id"
+          ],
+          "required": [
+            "fileset_id"
+          ],
+          "denied": false,
+          "capability": {
+            "mode": "predicate"
+          },
+          "write": false
+        },
+        {
+          "name": "get_flash_change_records",
+          "summary": "获取闪传变更记录",
+          "description": "获取闪传变更记录",
           "inputSchema": {
             "type": "object",
             "properties": {

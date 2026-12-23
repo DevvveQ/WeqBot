@@ -176,6 +176,7 @@ export const SIGN_RULES = {
   'OidbSvcTrpcTcp.0x93d1_1': { sign: 'none' },
   'OidbSvcTrpcTcp.0x93d3_1': { sign: 'none' },
   'OidbSvcTrpcTcp.0x93db_1': { sign: 'none' },
+  'OidbSvcTrpcTcp.0x9c8b_1': { sign: 'none' }, // 闪传变更记录（2026-12-23 Windows 实测不签名可读）
   // ─── 2026-11-13 Linux 真机实测（probe-sign，QQ 3.2.35-54395）────────────────
   // 这批是从 SnowLuma 搬入的新命令。全部实测**不签名**（reserved 完整解析、
   // 无 tag 24）；其中 0xfd4_1 / 0xfe5_2 用真实业务正文复测过，不是占位正文。

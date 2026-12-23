@@ -940,6 +940,9 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
   get_flash_file_list: {
     inputSchema: input({ fileset_id: str('闪传文件集 id') }, ['fileset_id']),
   },
+  get_flash_change_records: {
+    inputSchema: input({ fileset_id: str('闪传文件集 id') }, ['fileset_id']),
+  },
   list_filesets: { inputSchema: EMPTY_INPUT },
   list_filesets_page: {
     description: '首屏省略 cursor。续页原样传回 next_cursor，is_end 为 true 时停止。',

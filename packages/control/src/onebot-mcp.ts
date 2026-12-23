@@ -43,6 +43,7 @@ const readActions = new Set([
   'get_doubt_friends_add_request',
   'get_fileset_info',
   'get_flash_file_list',
+  'get_flash_change_records',
   'list_filesets',
   'list_filesets_page',
   'get_flash_file_url',
