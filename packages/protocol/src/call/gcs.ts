@@ -183,6 +183,20 @@ export function pbGetBytes(buf: Uint8Array, field: number): Uint8Array | undefin
 export const GCS_STX = 0x28;
 export const GCS_ETX = 0x29;
 
+/** bt=19 也有不带视频配置的形态。只接受已确认的摄像头编码。 */
+export function parseVideoConfig(body: Uint8Array) {
+  const config = pbGetBytes(body, 2);
+  const stream = config && pbGetBytes(config, 1);
+  if (!stream) return null;
+  const id = pbGetVarint(stream, 1);
+  if (id !== 5 && id !== 6) return null;
+  return {
+    codec: id === 6 ? 'hevc' : 'h264',
+    height: pbGetVarint(stream, 2),
+    width: pbGetVarint(stream, 3),
+  } as const;
+}
+
 /** `head.bodyType` 的取值。 */
 export const GcsBodyType = {
   authReq: 1,
@@ -196,6 +210,8 @@ export const GcsBodyType = {
   configAck: 12,
   statusReport: 15,
   statusReportAck: 16,
+  videoConfigPush: 19,
+  videoConfigAck: 20,
   heartbeat: 23,
   heartbeatAck: 24,
   /**
@@ -625,6 +641,8 @@ export function buildStatusReport(params: {
   seq: number;
   /** 当前是否已在发视频；只切换抓包中已确认会变化的字段。 */
   media?: 'audio' | 'video';
+  video?: { codec: 'hevc' | 'h264'; width: number; height: number };
+  receivedVideoPackets?: number;
 }): Uint8Array {
   const videoCall = params.media === 'video';
   const tick = Date.now() >>> 0;
@@ -633,7 +651,10 @@ export function buildStatusReport(params: {
   parts.push(
     pbBytes(2, concat([encodeVarint((tick + 1) >>> 0), encodeVarint((tick + 2001) >>> 0)])),
   );
-  for (let i = 3; i <= 7; i++) parts.push(pbVarint(i, 0));
+  for (let i = 3; i <= 5; i++) parts.push(pbVarint(i, 0));
+  // 当前只统计实际收到的视频分片，未推算丢失的序号。
+  const received = params.receivedVideoPackets ?? 0;
+  parts.push(pbVarint(6, received), pbVarint(7, received));
   parts.push(pbVarint(8, params.seq === 1 ? 1 : 0));
   parts.push(pbVarint(9, 0));
   parts.push(pbVarint(10, 0));
@@ -669,7 +690,11 @@ export function buildStatusReport(params: {
   for (let i = 46; i <= 53; i++) parts.push(pbVarint(i, 0xffff));
   parts.push(pbVarint(56, 0));
   parts.push(pbVarint(57, 4));
-  for (let i = 58; i <= 66; i++) parts.push(pbVarint(i, 0));
+  for (let i = 58; i <= 60; i++) parts.push(pbVarint(i, 0));
+  const video = params.video;
+  parts.push(pbVarint(61, video ? (video.codec === 'hevc' ? 6 : 5) : 0));
+  parts.push(pbVarint(62, video ? video.height * 65536 + video.width : 0));
+  for (let i = 63; i <= 66; i++) parts.push(pbVarint(i, 0));
   for (let i = 70; i <= 73; i++) parts.push(pbVarint(i, 0));
   parts.push(pbVarint(84, 0));
   const bitrate = Math.max(4000, Math.min(64000, ((params.sendBytes * 8) / 2) >>> 0));

@@ -102,6 +102,7 @@ export {
   CallEvent,
   parseCallEvent,
   buildStatusReport,
+  parseVideoConfig,
   RELAY_STX,
   RELAY_HEADER_LEN,
   RELAY_CHANNEL,
