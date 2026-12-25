@@ -216,7 +216,7 @@ export function formatSignAudit(entries: readonly SignAuditEntry[], platform: Pl
   const missing = entries.filter((entry) => entry.priority === 'missing');
   const inferred = entries.filter((entry) => entry.priority === 'inferred');
   const lines: string[] = [
-    `签名实测清单 · ${platform}`,
+    `签名实测清单（${platform}）`,
     `  未登记（运行时会静默不签，优先测）：${missing.length} 条`,
     `  有登记但本平台未实测（结论是推断的）：${inferred.length} 条`,
     '',

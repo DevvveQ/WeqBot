@@ -370,7 +370,7 @@ function ActionBreakdown({ stats }: { stats: ActionStats }) {
       <header>
         <h3>调用分布</h3>
         <span>
-          {stats.byAction.length} 个 action · 失败 {stats.failed}
+          {stats.byAction.length} 个 action，失败 {stats.failed}
         </span>
       </header>
       <ul>

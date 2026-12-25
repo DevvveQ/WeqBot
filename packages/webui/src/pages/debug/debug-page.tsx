@@ -231,7 +231,7 @@ export function DebugPage() {
                 ) : (
                   <AlertTriangle size={13} aria-hidden="true" />
                 )}
-                {result.status} · {result.retcode}
+                {result.status} ({result.retcode})
               </span>
               <span className="mono">{formatMs(result.latencyMs)}</span>
               <button

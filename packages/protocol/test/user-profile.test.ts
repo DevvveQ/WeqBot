@@ -8,7 +8,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decode, encode, message } from '../src/protobuf';
-import { GetContactOnlineStatus } from '../src/oidb/profile/status';
+import {
+  GetContactOnlineStatus,
+  SetDiyOnlineStatus,
+  SetOnlineStatus,
+} from '../src/oidb/profile/status';
 import {
   deserializeProfile,
   FetchUserProfile,
@@ -208,4 +212,49 @@ test('解析 0x116c_1 的今日天气详情与我的电量字段', () => {
     extStatus: 1000,
     battery: { percent: 40, charging: true },
   });
+});
+
+test('SetOnlineStatus / SetDiyOnlineStatus 拒绝空回包与无业务字段响应，放行正常回执', async () => {
+  const sendWith = (replyHex: string) => ({
+    sendPacket: async () => Buffer.from(replyHex, 'hex'),
+  });
+
+  await assert.rejects(
+    SetOnlineStatus.invoke(sendWith(''), 1, { status: 10, extStatus: 2003 }),
+    /空回执/,
+  );
+  await assert.rejects(
+    SetDiyOnlineStatus.invoke(sendWith(''), 1, { faceId: 1, text: '测试', faceType: 1 }),
+    /空回执/,
+  );
+  await assert.rejects(
+    SetOnlineStatus.invoke(sendWith('1801'), 1, { status: 10, extStatus: 2003 }),
+    /空回执/,
+  );
+  await assert.rejects(SetOnlineStatus.invoke(sendWith('08'), 1, { status: 10, extStatus: 2003 }));
+  await assert.rejects(
+    SetOnlineStatus.invoke(
+      sendWith(
+        Buffer.from(
+          encode(SetOnlineStatus.respSchema, { errCode: 1001, errMsg: 'denied' }),
+        ).toString('hex'),
+      ),
+      1,
+      { status: 10, extStatus: 2003 },
+    ),
+    /code=1001 denied/,
+  );
+
+  await SetOnlineStatus.invoke(sendWith('0800'), 1, { status: 10, extStatus: 2003 });
+  await SetOnlineStatus.invoke(sendWith('08001801'), 1, { status: 10, extStatus: 2003 });
+  await SetDiyOnlineStatus.invoke(sendWith('0800'), 1, { faceId: 1, text: '测试', faceType: 1 });
+  await SetOnlineStatus.invoke(
+    sendWith(
+      Buffer.from(encode(SetOnlineStatus.respSchema, { errMsg: 'set status success' })).toString(
+        'hex',
+      ),
+    ),
+    1,
+    { status: 10, extStatus: 2003 },
+  );
 });

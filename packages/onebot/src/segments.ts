@@ -52,9 +52,9 @@ export interface FromSegmentContext {
 }
 
 export interface ElementCodec {
-  /** 收 · 转：入站元素 → OneBot segment。 */
+  /** 收/转：入站元素 → OneBot segment。 */
   toSegment?: (element: InboundElement, ctx: ToSegmentContext) => Promise<JsonObject> | JsonObject;
-  /** 发 · 解：OneBot segment data → 出站元素。 */
+  /** 发/解：OneBot segment data → 出站元素。 */
   fromSegment?: (
     data: Record<string, unknown>,
     ctx: FromSegmentContext,

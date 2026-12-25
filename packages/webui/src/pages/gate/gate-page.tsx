@@ -242,7 +242,7 @@ export function GatePage({ linkToken, onLinkTokenUsed, onAuthenticated }: GatePa
 
       <motion.footer className="gate-foot" variants={enterRise}>
         <LockKeyhole size={13} aria-hidden="true" />
-        <span>仅限本机访问 · {window.location.host}</span>
+        <span>仅限本机访问（{window.location.host}）</span>
         <span className="gate-foot-sep" aria-hidden="true" />
         <span>令牌随进程重启刷新</span>
       </motion.footer>

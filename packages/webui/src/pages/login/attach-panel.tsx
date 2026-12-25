@@ -177,9 +177,9 @@ function AttachRow({
           <strong>{instance.nickname || instance.uin || `pid ${instance.pid}`}</strong>
           <span>
             {instance.uin
-              ? `uin ${instance.uin} · pid ${instance.pid}${
-                  instance.qqVersion ? ` · QQ ${instance.qqVersion}` : ''
-                }`
+              ? `uin ${instance.uin}（pid ${instance.pid}${
+                  instance.qqVersion ? `，QQ ${instance.qqVersion}` : ''
+                }）`
               : `pid ${instance.pid}`}
           </span>
           {!instance.attachable && instance.note && (

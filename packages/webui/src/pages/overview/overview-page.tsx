@@ -121,7 +121,7 @@ export function OverviewPage({
           value={actions ? formatCompact(actions.total) : String(overview.actions.registered)}
           hint={
             actions
-              ? `${actions.ok} 成功 · ${actions.failed} 失败`
+              ? `${actions.ok} 成功，${actions.failed} 失败`
               : `${overview.actions.registered} 条已注册`
           }
           chart={actions?.latency ? <LatencyBars latency={actions.latency} /> : undefined}
@@ -134,7 +134,7 @@ export function OverviewPage({
           }
           hint={
             overview.heartbeat.samples.length > 0
-              ? `中位数 · 最近 ${overview.heartbeat.samples.length} 次`
+              ? `最近 ${overview.heartbeat.samples.length} 次中位数`
               : '还没有心跳样本'
           }
           chart={<Sparkline samples={overview.heartbeat.samples} />}
@@ -198,7 +198,7 @@ export function OverviewPage({
               <dd>
                 {overview.actions.registered}
                 {overview.actions.skipped > 0 && (
-                  <span className="ov-muted"> · {overview.actions.skipped} 条未注册</span>
+                  <span className="ov-muted">（{overview.actions.skipped} 条未注册）</span>
                 )}
               </dd>
             </div>
@@ -246,7 +246,7 @@ function DeviceCard({ system }: { system: SystemSnapshot }) {
           设备状态
         </h3>
         <span className="ov-card-sub">
-          {system.platform} · {system.arch} · {system.cpus} 核 · 系统已运行{' '}
+          {system.platform}/{system.arch}，{system.cpus} 核，系统已运行{' '}
           {formatDuration(system.uptimeSec * 1000)}
         </span>
       </header>
@@ -263,7 +263,7 @@ function DeviceCard({ system }: { system: SystemSnapshot }) {
           Icon={Activity}
           label="系统内存"
           value={formatBytes(system.systemMemory.free)}
-          hint={`可用 · 共 ${formatBytes(system.systemMemory.total)}`}
+          hint={`可用（共 ${formatBytes(system.systemMemory.total)}）`}
           ratio={systemRatio}
           percentLabel={`已用 ${Math.round(systemRatio * 100)}%`}
         />
@@ -273,7 +273,7 @@ function DeviceCard({ system }: { system: SystemSnapshot }) {
           value={storage ? formatBytes(storage.free) : '—'}
           hint={
             storage
-              ? `可用 · 共 ${formatBytes(storage.total)}`
+              ? `可用（共 ${formatBytes(storage.total)}）`
               : system.logDir
                 ? '拿不到日志目录所在磁盘'
                 : '日志落盘已关闭'
@@ -286,7 +286,7 @@ function DeviceCard({ system }: { system: SystemSnapshot }) {
           Icon={Cpu}
           label="负载"
           value={load.toFixed(2)}
-          hint={`1 / 5 / 15 分钟 · ${system.loadAvg.map((value) => value.toFixed(2)).join(' / ')}`}
+          hint={`1 / 5 / 15 分钟：${system.loadAvg.map((value) => value.toFixed(2)).join(' / ')}`}
           ratio={Math.min(1, load / Math.max(1, system.cpus))}
           percentLabel={`${system.cpus} 核`}
         />
@@ -418,7 +418,7 @@ function NetworkRow({ network }: { network: NetworkSnapshot }) {
       <span className="ov-network-endpoint mono">{network.endpoint}</span>
       <span className="ov-network-state" data-state={network.state}>
         {NETWORK_STATE_LABEL[network.state] ?? network.state}
-        {network.clients > 0 && ` · ${network.clients} 个客户端`}
+        {network.clients > 0 && `（${network.clients} 个客户端）`}
       </span>
     </li>
   );
@@ -440,7 +440,7 @@ function TopActions({ stats }: { stats: LogStats['actions'] }) {
           </span>
           <span className="ov-top-count">
             {item.count}
-            {item.failed > 0 && <em> · {item.failed} 失败</em>}
+            {item.failed > 0 && <em>（{item.failed} 失败）</em>}
           </span>
         </li>
       ))}

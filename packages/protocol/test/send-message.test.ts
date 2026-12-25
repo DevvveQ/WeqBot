@@ -440,3 +440,32 @@ test('群临时会话媒体上传缺少 tempGroupId 时在联网前直接报错'
   );
   assert.equal(calls.length, 0);
 });
+
+test('引用元素支持单独裸发送并过滤无法编码的空原消息预览项', () => {
+  const { bytes } = buildSendRequest({
+    groupId: 123456,
+    elements: [
+      {
+        kind: 'reply',
+        origMsgSeq: 4786,
+        origSenderUin: 10001,
+        origMsgTime: 1766670000,
+        origElements: [
+          { kind: 'text', textContent: '' },
+          { kind: 'text', textContent: 'hello' },
+        ],
+      },
+    ],
+    clientSequence: 9,
+    random: 11,
+    msgFlag: 123,
+  });
+  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody as RawMessageBody['body'];
+  const elems = body?.richText?.elems ?? [];
+  // 群聊非纯文本默认在正文前写入 generalFlags 与 bubble 两个装扮元素。
+  assert.equal(elems.length, 3);
+  assert.ok(elems[0]?.generalFlags);
+  assert.ok(elems[1]?.bubble);
+  assert.equal(elems[2]?.replyElement?.origMsgSeq?.[0], 4786);
+  assert.equal(elems[2]?.replyElement?.origElementsRaw?.length, 1);
+});

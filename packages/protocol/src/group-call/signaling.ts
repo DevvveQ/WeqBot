@@ -275,7 +275,7 @@ export const GROUP_QUERY_ROOM_REQ: ProtoMessage = message([
 
 /** `SsoQueryRoom` 应答里的一个属性块。 */
 export const GROUP_QUERY_ITEM: ProtoMessage = message([
-  /** 属性类型：1 房间 / 2 成员 / 5 计数 / 6 成员数 / 10 uid / 11·12 掩码 / 14 计数 / 16 映射 */
+  /** 属性类型：1 房间 / 2 成员 / 5 计数 / 6 成员数 / 10 uid / 11、12 掩码 / 14 计数 / 16 映射 */
   f('kind', 1, 'uint32', { force: true }),
   f('f2', 2, 'uint32'),
   f('members', 3, 'uint32', { repeated: true }),

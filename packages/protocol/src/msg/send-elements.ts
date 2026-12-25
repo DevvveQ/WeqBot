@@ -883,9 +883,16 @@ function buildReplyElem(element: SendReplyElement, scene?: SendScene): Record<st
   if (element.origElementsRaw !== undefined && element.origElementsRaw.length > 0) {
     outgoing.origElementsRaw = element.origElementsRaw;
   } else if (element.origElements !== undefined && element.origElements.length > 0) {
-    outgoing.origElementsRaw = element.origElements.map((quoted) =>
-      encode(ELEM, buildSendElem(quoted)),
-    );
+    const encodedOrig: Uint8Array[] = [];
+    for (const quoted of element.origElements) {
+      if (quoted.kind === 'text' && !quoted.textContent) continue;
+      try {
+        encodedOrig.push(encode(ELEM, buildSendElem(quoted)));
+      } catch {
+        // 忽略引用摘要里无法直接序列化的残缺元素，避免整条回复发送失败。
+      }
+    }
+    if (encodedOrig.length > 0) outgoing.origElementsRaw = encodedOrig;
   }
   const pbReserve: Record<string, unknown> = {};
   const origMsgId = parsePositiveUint64(element.origMsgId);
