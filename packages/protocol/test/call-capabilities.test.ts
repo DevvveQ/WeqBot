@@ -10,10 +10,10 @@ import {
 import { encode } from '../src/protobuf';
 
 // 2026-11-26 QQ 两种入口的声明字段。账号和回包凭据使用离线夹具。
-for (const { label, media, f3, fixed32Hex } of [
-  { label: '默认语音', media: undefined, f3: 1, fixed32Hex: '25527d0000' },
-  { label: '显式语音', media: 'audio', f3: 1, fixed32Hex: '25527d0000' },
-  { label: '直接视频', media: 'video', f3: 0, fixed32Hex: '255c380000' },
+for (const { label, media, f3 } of [
+  { label: '默认语音', media: undefined, f3: 1 },
+  { label: '显式语音', media: 'audio', f3: 1 },
+  { label: '直接视频', media: 'video', f3: 0 },
 ] as const) {
   test(`${label}入口发送与 QQ 样本一致的开房和邀请声明`, async () => {
     const sent: { cmd: string; body: Buffer }[] = [];
@@ -38,6 +38,7 @@ for (const { label, media, f3, fixed32Hex } of [
       selfUid: 'u_self',
       peerUid: 'u_peer',
       media,
+      ipStack: 3,
     });
     assert.equal(result.room.roomId, 777n);
     assert.equal(result.authToken, 1234);
@@ -50,10 +51,10 @@ for (const { label, media, f3, fixed32Hex } of [
     const createParams = pbGetBytes(sent[0]!.body, 2)!;
     assert.equal(pbGetVarint(createCommon, 4), 1);
     assert.equal(pbGetVarint(createParams, 3), f3);
-    assert.equal(pbGetVarint(createParams, 13), 1);
+    assert.equal(pbGetVarint(createParams, 13), 3);
     // 前三个字段均为显式单字节 varint，随后是 f4 的 tag 与四字节小端值。
     assert.equal(parsePb(createParams).find(({ field }) => field === 4)?.wire, 5);
-    assert.equal(Buffer.from(createParams.subarray(6, 11)).toString('hex'), fixed32Hex);
+    assert.ok(Buffer.from(createParams).readUInt32LE(7) <= 0x7fff);
 
     const inviteCommon = pbGetBytes(sent[1]!.body, 1)!;
     const inviteParams = pbGetBytes(sent[1]!.body, 3)!;

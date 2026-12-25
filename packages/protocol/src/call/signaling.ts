@@ -75,7 +75,7 @@ const f = (
  * 往已编码的消息前面接一个 fixed32 字段（wire type 5）。
  *
  * `@weq/protocol` 的 protobuf 运行时只有 varint 与 length-delimited 两种
- * wire type；通话里恰好有两处必须用 fixed32（开房的 `ipStack`、回包服务器表的
+ * wire type；通话里恰好有两处必须用 fixed32（开房的 `requestId`、回包服务器表的
  * `ip` / `altIp`），写成 varint 服务端不报错、但会当未知字段丢掉 —— 属于
  * 「能跑但行为不对」的那类错误，所以这里显式补上。
  *
@@ -90,9 +90,6 @@ function fixed32Field(field: number, value: number): Uint8Array {
   out[4] = (value >>> 24) & 0xff;
   return out;
 }
-
-/** 开房 `params.f4` 的语音样本值（fixed32），字段语义待确认。 */
-export const CALL_IP_STACK = 32082;
 
 function concatBytes(parts: Uint8Array[]): Uint8Array {
   let total = 0;
@@ -171,7 +168,7 @@ export const MEDIA_CONFIG: ProtoMessage = message([
 /**
  * 开房参数。
  *
- * `ipStack` 是 fixed32（wire type 5），不是 varint —— 写成 varint 服务端会当
+ * `requestId` 是 fixed32（wire type 5），不是 varint —— 写成 varint 服务端会当
  * 未知字段丢掉，且整包仍能解析，属于「不报错但行为不对」的那类错误。
  */
 export const CREATE_ROOM_PARAMS: ProtoMessage = message([
@@ -359,15 +356,11 @@ function baseCommon(roomId: bigint, relationId: number, scene: number, selfUid: 
  * | `invite.params.f3` | 1 | 1 |
  * | `invite.params.f4` | 10065 | 10065 |
  *
- * `f4` 沿用各入口样本中的值，字段语义待确认。
+ * `f4` 是每次开房生成的 15 位请求号，`f13` 来自当前网络栈。
  */
 export interface MediaProfile {
   /** `params.f3`。 */
   f3: number;
-  /** `params.f4`（fixed32）的样本值，字段语义待确认。 */
-  ipStack: number;
-  /** `params.f13`。 */
-  f13: number;
   /** `invite.params.f3`。 */
   inviteF3: number;
   /** `invite.params.f4`。 */
@@ -375,8 +368,8 @@ export interface MediaProfile {
 }
 
 export const MEDIA_PROFILE: Record<'audio' | 'video', MediaProfile> = {
-  audio: { f3: 1, ipStack: CALL_IP_STACK, f13: 1, inviteF3: 1, inviteF4: 10065 },
-  video: { f3: 0, ipStack: 14428, f13: 1, inviteF3: 1, inviteF4: 10065 },
+  audio: { f3: 1, inviteF3: 1, inviteF4: 10065 },
+  video: { f3: 0, inviteF3: 1, inviteF4: 10065 },
 };
 
 /** 开房 / 邀请请求里的媒体类型。 */
@@ -384,15 +377,15 @@ export type CallMedia = keyof typeof MEDIA_PROFILE;
 
 /** `SsoCreateRoom`。 */
 export const CreateRoom: TrpcSpec<
-  { selfUid: string; peerUid: string; relationId: number; media?: CallMedia },
+  { selfUid: string; peerUid: string; relationId: number; media?: CallMedia; ipStack?: number },
   CallRoom
 > = {
   cmd: C2C_SSO_CMD.createRoom,
   /** 真机实测不会签名（scripts/probe-sign.ts）。 */
   reqSchema: C2C_CREATE_ROOM_REQ,
   respSchema: C2C_CREATE_ROOM_RSP,
-  // `ipStack` 是 fixed32，运行时表达不了，参数体逐字段手工拼。
-  encodeRequest: ({ selfUid, peerUid, relationId, media: kind = 'audio' }) => {
+  // `requestId` 是 fixed32，运行时表达不了，参数体逐字段手工拼。
+  encodeRequest: ({ selfUid, peerUid, relationId, media: kind = 'audio', ipStack = 1 }) => {
     const profile = MEDIA_PROFILE[kind];
     const common = encode(C2C_MODE_COMMON, {
       ...baseCommon(0n, relationId, CALL_SCENE.c2cAudio, selfUid),
@@ -410,23 +403,23 @@ export const CreateRoom: TrpcSpec<
       varintField(1, 1), // audio：视频通话里也恒为 1
       varintField(2, 0), // video：语音与视频都是 0
       varintField(3, profile.f3),
-      fixed32Field(4, profile.ipStack),
+      fixed32Field(4, Math.floor(Math.random() * 0x8000)),
       varintField(5, 1),
       pbBytes(7, media),
       varintField(8, 0),
       pbBytes(10, new Uint8Array(0)),
       varintField(12, 0),
-      varintField(13, profile.f13),
+      varintField(13, ipStack),
       varintField(14, 0),
       varintField(15, 0),
     ]);
     return concatBytes([pbBytes(1, common), pbBytes(2, params)]);
   },
-  serialize: ({ selfUid, peerUid, relationId, media: kind = 'audio' }) => ({
+  serialize: ({ selfUid, peerUid, relationId, media: kind = 'audio', ipStack = 1 }) => ({
     common: baseCommon(0n, relationId, CALL_SCENE.c2cAudio, selfUid),
     params: {
       f3: MEDIA_PROFILE[kind].f3,
-      f13: MEDIA_PROFILE[kind].f13,
+      f13: ipStack,
       media: { peer: { user: { uid: peerUid, uidType: 2 } } },
     },
   }),
@@ -506,7 +499,7 @@ export type CallSignalingNative = Parameters<typeof invokeTrpc>[0];
 export async function startC2CCall(
   nt: CallSignalingNative,
   pid: number,
-  params: { selfUid: string; peerUid: string; media?: CallMedia },
+  params: { selfUid: string; peerUid: string; media?: CallMedia; ipStack?: number },
 ): Promise<{ room: CallRoom; authToken: number }> {
   const relationId = nextRelationId();
   const media = params.media ?? 'audio';
@@ -514,6 +507,7 @@ export async function startC2CCall(
     selfUid: params.selfUid,
     peerUid: params.peerUid,
     relationId,
+    ipStack: params.ipStack,
     media,
   });
   const { authToken } = await invokeTrpc(nt, pid, InviteUser, {

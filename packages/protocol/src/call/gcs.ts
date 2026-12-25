@@ -194,6 +194,8 @@ export function parseVideoConfig(body: Uint8Array) {
     codec: id === 6 ? 'hevc' : 'h264',
     height: pbGetVarint(stream, 2),
     width: pbGetVarint(stream, 3),
+    fps: pbGetVarint(stream, 4),
+    bitrateKbps: pbGetVarint(stream, 5),
   } as const;
 }
 
@@ -313,32 +315,44 @@ export function parseGcsPacket(data: Uint8Array): GcsPacket | null {
   };
 }
 
-/**
- * 认证能力集。
- *
- * 一段固定的媒体能力协商描述：18 组编码能力 + 音频 / 视频 / 网络配置，描述
- * 「本端能解哪些编码、带宽多少、要不要回声消除」。服务端拿它给房间选路，
- * 内容不必逐字段构造 —— 但**必须存在且能解析**，空 body 会被直接断开。
- *
- * 2026-11-26 同机 QQ 的语音升级与直接视频样本使用相同的 618 字节能力集。
- * 顶层 `f3=1`、`f6=10065` 与邀请能力档一致，`f11=2566957248` 也写入
- * 状态上报的 `f120`。内层编码能力条目随这份模板一起保留。
- */
-export const DEFAULT_CAPABILITIES: Uint8Array = Uint8Array.from(
+// 仅保留固定的 AbilityOption，含 18 项 VideoLimit、CameraLimit 和 VideoPAC。
+const abilityOption = Uint8Array.from(
   atob(
-    'CtMDCgAKAAoZCAMQARiwCSCADygPMIAoONieCEABSABQAQoZCAMQAhiwCSCADygeMIAoOLC9EEABSABQAQoZCAQQARiwCSCADygPMIAoONieCEABSABQAQoZCAQQAhiwCSCADygeMIAoOLC9EEABSABQAQoZCAUQARiwCSCADygPMIAoONieCEABSABQAQoZCAUQAhiwCSCADygeMIAoOLC9EEABSABQAQoXCAYQARjgAyCABSgPMIAoOABAAUgAUAEKFwgGEAIY4AMggAUoDzCAKDgAQAFIAFABCgAKAAoACgAKAAoACgAKABJpCAAQABgAIl6HZUMhAAIAKQMgD6ALuAB+AMAAKwJYD6AF3AB+AMAALgMgD6AJxAB+AMAAQAlgDIAJYAB+AMAAQQlgGQAJYAB+AMAAQglgGQAJYAB+AMAAUAMgD6ALuAB+AMASNFZ4KgEAGgwKCFNoYXJwQ2FtGAEiDQi4FxABGAYgACgAMAAoADAAQAFIAVAAWAJiCwgGEPABGMACIJBOYgwIBhDoAhjgAyDwkwliDAgGEOADGIAFILCuFWIMCAYQ0AUYgAoggOowYgwIBhC4CBiADyCg4WdoAXABeAGAAQGIAQeYAQKoAQIQARgBKGQw0U44AUABSgBYwNGCyAlqBAgDEAJyBggAEAAYAIIBVwoiMTAwMTNfYXVkaW9fY29uZmlnXzEwMDExX3Blbmd1aW5zXxIVMjA0X3ZpZGVvX2NvbmZpZ18yMDRfGhoxMDA1MV9jb21tb25fY29uZmlnXzEwMDUxX4oBDggAEgAiBGlvc18qADIAkAEAmAEA',
-  )
-    .split('')
-    .map((c) => c.charCodeAt(0)),
+    'CgAKAAoZCAMQARiwCSCADygPMIAoONieCEABSABQAQoZCAMQAhiwCSCADygeMIAoOLC9EEABSABQAQoZCAQQARiwCSCADygPMIAoONieCEABSABQAQoZCAQQAhiwCSCADygeMIAoOLC9EEABSABQAQoZCAUQARiwCSCADygPMIAoONieCEABSABQAQoZCAUQAhiwCSCADygeMIAoOLC9EEABSABQAQoXCAYQARjgAyCABSgPMIAoOABAAUgAUAEKFwgGEAIY4AMggAUoDzCAKDgAQAFIAFABCgAKAAoACgAKAAoACgAKABJpCAAQABgAIl6HZUMhAAIAKQMgD6ALuAB+AMAAKwJYD6AF3AB+AMAALgMgD6AJxAB+AMAAQAlgDIAJYAB+AMAAQQlgGQAJYAB+AMAAQglgGQAJYAB+AMAAUAMgD6ALuAB+AMASNFZ4KgEAGgwKCFNoYXJwQ2FtGAEiDQi4FxABGAYgACgAMAAoADAAQAFIAVAAWAJiCwgGEPABGMACIJBOYgwIBhDoAhjgAyDwkwliDAgGEOADGIAFILCuFWIMCAYQ0AUYgAoggOowYgwIBhC4CBiADyCg4WdoAXABeAGAAQGIAQeYAQKoAQI=',
+  ),
+  (c) => c.charCodeAt(0),
 );
 
-/** 认证请求（bt=1）。真实客户端会连发两次，服务端对重复包是幂等的。 */
+function enterRoomBody(localIPv4: number): Uint8Array {
+  // 未加载服务端配置时显式发送三个空版本串，避免引用其他会话的缓存。
+  const empty = new Uint8Array();
+  return concat([
+    pbBytes(1, abilityOption),
+    pbVarint(2, 1),
+    pbVarint(3, 1),
+    pbVarint(5, 100),
+    pbVarint(6, 10065),
+    pbVarint(7, 1),
+    pbVarint(8, 1),
+    pbBytes(9, empty),
+    pbVarint(11, localIPv4),
+    pbBytes(13, Uint8Array.of(8, 3, 16, 2)),
+    pbBytes(14, Uint8Array.of(8, 0, 16, 0, 24, 0)),
+    pbBytes(16, concat([pbBytes(1, empty), pbBytes(2, empty), pbBytes(3, empty)])),
+    pbBytes(17, Uint8Array.of(8, 0, 18, 0, 34, 4, 105, 111, 115, 95, 42, 0, 50, 0)),
+    pbVarint(18, 0),
+    pbVarint(19, 0),
+  ]);
+}
+export const DEFAULT_CAPABILITIES = enterRoomBody(0);
+
 export function buildGcsAuth(params: {
   roomId: bigint;
   selfUin: number;
   typeId: number;
   authKey: Uint8Array;
   capabilities?: Uint8Array;
+  localIPv4?: number;
 }): Uint8Array {
   const head = buildGcsHead({
     roomId: params.roomId,
@@ -348,7 +362,7 @@ export function buildGcsAuth(params: {
     authKey: params.authKey,
     bodyType: GcsBodyType.authReq,
   });
-  return buildGcsPacket(head, params.capabilities ?? DEFAULT_CAPABILITIES);
+  return buildGcsPacket(head, params.capabilities ?? enterRoomBody(params.localIPv4 ?? 0));
 }
 
 /** 心跳（bt=23）。body 是 fixed32 的单调时钟，服务端只用来算 RTT。 */
@@ -643,6 +657,13 @@ export function buildStatusReport(params: {
   media?: 'audio' | 'video';
   video?: { codec: 'hevc' | 'h264'; width: number; height: number };
   receivedVideoPackets?: number;
+  localIPv4?: number;
+  channel?: {
+    sentBytes: number;
+    receivedBytes: number;
+    sentPackets: number;
+    receivedPackets: number;
+  };
 }): Uint8Array {
   const videoCall = params.media === 'video';
   const tick = Date.now() >>> 0;
@@ -698,11 +719,12 @@ export function buildStatusReport(params: {
   for (let i = 70; i <= 73; i++) parts.push(pbVarint(i, 0));
   parts.push(pbVarint(84, 0));
   const bitrate = Math.max(4000, Math.min(64000, ((params.sendBytes * 8) / 2) >>> 0));
-  parts.push(pbVarint(86, bitrate));
-  parts.push(pbVarint(87, Math.max(2000, (bitrate * 0.8) >>> 0)));
-  parts.push(pbVarint(88, params.seq === 1 ? 2 : 0)); // 编码：2 = Opus
-  parts.push(pbVarint(89, params.sendPackets));
-  parts.push(pbVarint(90, params.recvPackets));
+  const channel = videoCall ? params.channel : undefined;
+  parts.push(pbVarint(86, channel?.sentBytes ?? bitrate));
+  parts.push(pbVarint(87, channel?.receivedBytes ?? Math.max(2000, (bitrate * 0.8) >>> 0)));
+  parts.push(pbVarint(88, !videoCall && params.seq === 1 ? 2 : 0)); // 编码：2 = Opus
+  parts.push(pbVarint(89, channel?.sentPackets ?? params.sendPackets));
+  parts.push(pbVarint(90, channel?.receivedPackets ?? params.recvPackets));
   parts.push(pbVarint(99, 0));
   parts.push(pbVarint(100, 0));
   parts.push(pbVarint(105, 0));
@@ -712,8 +734,8 @@ export function buildStatusReport(params: {
   parts.push(pbVarint(113, 0));
   parts.push(pbVarint(114, params.seq >= 3 ? (videoCall ? 6553600 : 2621440) : 0));
   parts.push(pbVarint(115, 0));
-  // 语音与视频都使用 DEFAULT_CAPABILITIES.f11 对应的能力声明。
-  parts.push(pbVarint(120, 2566957248));
+  // 与入房请求 f11 同源，按小端解释 IPv4。
+  parts.push(pbVarint(120, params.localIPv4 ?? 0));
   parts.push(pbVarint(123, 0));
   for (let i = 125; i <= 130; i++) parts.push(pbVarint(i, 0));
   parts.push(pbVarint(132, 0));
@@ -721,7 +743,10 @@ export function buildStatusReport(params: {
     pbBytes(
       133,
       Uint8Array.from(
-        '08807d10a120180120807d2814300038034004480150cc0858016001680170007800800101'
+        (videoCall
+          ? '08001000180020002800300038004000480150cc0858006000680070007800800100'
+          : '08807d10a120180120807d2814300038034004480150cc0858016001680170007800800101'
+        )
           .match(/../g)!
           .map((h) => parseInt(h, 16)),
       ),
@@ -737,7 +762,7 @@ export function buildStatusReport(params: {
       ),
     ),
   );
-  parts.push(pbVarint(135, params.seq >= 2 ? 2 : 1));
+  parts.push(pbVarint(135, videoCall || params.seq === 1 ? 1 : 2));
   parts.push(pbBytes(136, new Uint8Array(0)));
   parts.push(pbVarint(137, 0));
 
