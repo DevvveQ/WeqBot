@@ -272,13 +272,13 @@ export class PushBridge {
   ): string {
     switch (event.kind) {
       case 'group-mute':
-        return `群 ${this.peerLabel(this.groupOf(event.groupUin))} · 目标 ${this.peerLabel(
+        return `群 ${this.peerLabel(this.groupOf(event.groupUin))}，目标 ${this.peerLabel(
           this.peerOfUid(event.targetUid),
         )} 禁言 ${event.duration} 秒`;
       case 'group-reaction':
-        return `群 ${this.peerLabel(this.groupOf(event.groupUin))} · 消息 #${event.sequence} · 表情 ${event.code} ×${event.count}`;
+        return `群 ${this.peerLabel(this.groupOf(event.groupUin))}，消息 #${event.sequence}，表情 ${event.code} ×${event.count}`;
       case 'group-essence':
-        return `群 ${this.peerLabel(this.groupOf(event.groupUin))} · 消息 #${event.sequence} · ${
+        return `群 ${this.peerLabel(this.groupOf(event.groupUin))}，消息 #${event.sequence}，${
           event.set ? '设为精华' : '取消精华'
         }`;
       case 'client-receipt':

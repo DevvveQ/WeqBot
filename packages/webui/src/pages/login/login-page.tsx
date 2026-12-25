@@ -542,12 +542,12 @@ function AccountList({
                 <strong>{account.nickname || account.uin}</strong>
                 <span>
                   {account.uin}
-                  {account.lastLoginAt && ` · 上次登录 ${formatRelative(account.lastLoginAt)}`}
+                  {account.lastLoginAt && `（上次登录 ${formatRelative(account.lastLoginAt)}）`}
                 </span>
                 {account.qqOnline && (
                   <span className="login-qq-online">
                     <AlertTriangle size={11} aria-hidden="true" />
-                    QQ 在线 · 登录将关闭本机 QQ
+                    QQ 在线，登录将关闭本机 QQ
                   </span>
                 )}
               </span>

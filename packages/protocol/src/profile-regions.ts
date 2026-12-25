@@ -18,6 +18,6 @@ export function formatQqRegion(
         return code === '0' || code === '' ? '' : (node?.name ?? code);
       })
       .filter(Boolean)
-      .join(' · ') || null
+      .join(' ') || null
   );
 }

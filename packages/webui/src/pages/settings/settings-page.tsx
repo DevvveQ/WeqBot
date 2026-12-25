@@ -242,7 +242,7 @@ export function SettingsPage() {
                     environment.client.qua ?? '',
                   ]
                     .filter(Boolean)
-                    .join(' · ')
+                    .join(' / ')
                 : environment.version
                   ? `读取到版本 ${environment.version}（major.node 未解析，可用扫码登录）`
                   : '读不到 major.node'
@@ -443,7 +443,7 @@ export function SettingsPage() {
           <div>
             <dt>平台</dt>
             <dd className="mono">
-              {runtime.platform} · {runtime.arch}
+              {runtime.platform}/{runtime.arch}
             </dd>
           </div>
           <div>

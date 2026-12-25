@@ -266,7 +266,7 @@ export function NetworkPage({ overview, phase }: PageProps) {
                                 : phase === 'online'
                                   ? '启动中…'
                                   : '账号上线后启动'}
-                            {snapshot && snapshot.clients > 0 && ` · ${snapshot.clients}`}
+                            {snapshot && snapshot.clients > 0 && `（${snapshot.clients}）`}
                           </span>
                         </button>
                         <Switch
