@@ -63,3 +63,4 @@ export * from './gift-mall-exec';
 export * from './self-dress';
 export * from './special-care';
 export * from './vip-info';
+export * from './yundong';
