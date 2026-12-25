@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parsePb, pbBytes, pbGetBytes, pbGetVarint, pbVarint } from '../src/call/gcs';
+import {
+  buildStatusReport,
+  parseGcsPacket,
+  parsePb,
+  pbBytes,
+  pbGetBytes,
+  pbGetVarint,
+  pbVarint,
+} from '../src/call/gcs';
 import {
   C2C_CREATE_ROOM_RSP,
   C2C_SSO_CMD,
@@ -65,3 +73,39 @@ for (const { label, media, f3 } of [
     assert.equal(Buffer.from(inviteParams).toString('hex'), '180120d14e280060006800');
   });
 }
+
+test('视频上报保留时间戳低位和 IPv6 中继、IPv4 直连两条路径', () => {
+  const ip = Uint8Array.of(0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  const packet = buildStatusReport({
+    roomId: 1n,
+    selfUin: 12345,
+    sessionTs: 10,
+    typeId: 20,
+    seq: 1,
+    media: 'video',
+    sendPackets: 0,
+    recvPackets: 0,
+    sendBytes: 0,
+    period: { start: 2 ** 32 - 1, end: 2 ** 32 + 999 },
+    paths: [
+      { kind: 2, ip, port: 8001 },
+      { kind: 1, ip: Uint8Array.of(192, 0, 2, 1), port: 8002 },
+    ],
+  });
+  const body = parseGcsPacket(packet)!.body;
+  assert.equal(pbGetVarint(body, 20), 0);
+  assert.equal(pbGetVarint(pbGetBytes(body, 1)!, 2), 0xffffffff);
+  const end = pbGetBytes(body, 2)!;
+  assert.equal(pbGetVarint(end, 1), 4294968);
+  assert.equal(pbGetVarint(end, 2), 999);
+  const paths = parsePb(body)
+    .filter((p) => p.field === 18)
+    .map((p) => p.bytes!);
+  assert.deepEqual(
+    paths.map((p) => pbGetVarint(p, 1)),
+    [2, 1],
+  );
+  const [relay, peer] = paths.map((p) => pbGetBytes(p, 2)!);
+  assert.deepEqual(pbGetBytes(relay!, 5), ip);
+  assert.deepEqual(peer!.slice(0, 5), Uint8Array.of(13, 192, 0, 2, 1));
+});

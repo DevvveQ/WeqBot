@@ -633,16 +633,14 @@ export function parseCallEvent(body: Uint8Array): CallEventPush | null {
   };
 }
 
-/**
- * 质量上报（bt=15）。
- *
- * **每 2 秒必须发一次**，否则服务端按掉线处理并拆房间。字段值多数照抄真实
- * 客户端的抓包 —— 服务端只对其中几项做语义校验（编码类型、收发包计数、
- * 丢包率），其余是给后台看的数据。
- *
- * `audioDecState` 是关键：告诉对端「我能解 Opus」。不带它，对端会一直用
- * SILK 发（或干脆静音）。
- */
+/** 状态报告中的通道。1 为对端直连，2 为 GCS，地址按网络字节序填写。 */
+export interface GcsReportPath {
+  kind: 1 | 2;
+  ip: Uint8Array;
+  port: number;
+}
+
+/** 质量上报（bt=15），包含本周期的媒体统计与最近一次流控推送的确认。 */
 export function buildStatusReport(params: {
   roomId: bigint;
   selfUin: number;
@@ -653,10 +651,13 @@ export function buildStatusReport(params: {
   sendBytes: number;
   /** 本次通话内的第几次上报，从 1 起。 */
   seq: number;
-  /** 当前是否已在发视频；只切换抓包中已确认会变化的字段。 */
+  /** 通话类型。是否实际发帧由 video 字段表示。 */
   media?: 'audio' | 'video';
   video?: { codec: 'hevc' | 'h264'; width: number; height: number };
   receivedVideoPackets?: number;
+  flowTypeId?: number;
+  period?: { start: number; end: number };
+  paths?: readonly GcsReportPath[];
   localIPv4?: number;
   channel?: {
     sentBytes: number;
@@ -666,47 +667,52 @@ export function buildStatusReport(params: {
   };
 }): Uint8Array {
   const videoCall = params.media === 'video';
-  const tick = Date.now() >>> 0;
   const parts: Uint8Array[] = [];
-  parts.push(pbBytes(1, concat([encodeVarint(tick), encodeVarint((tick + 2000) >>> 0)])));
-  parts.push(
-    pbBytes(2, concat([encodeVarint((tick + 1) >>> 0), encodeVarint((tick + 2001) >>> 0)])),
-  );
+  const end = params.period?.end ?? Date.now();
+  const start = params.period?.start ?? end - 2000;
+  // 两个子消息分别为统计窗口起止，包含 Unix 秒及毫秒时间戳的低 32 位。
+  const timestamp = (ms: number) =>
+    concat([pbVarint(1, Math.floor(ms / 1000)), pbVarint(2, ms >>> 0)]);
+  parts.push(pbBytes(1, timestamp(start)), pbBytes(2, timestamp(end)));
   for (let i = 3; i <= 5; i++) parts.push(pbVarint(i, 0));
   // 当前只统计实际收到的视频分片，未推算丢失的序号。
   const received = params.receivedVideoPackets ?? 0;
   parts.push(pbVarint(6, received), pbVarint(7, received));
-  parts.push(pbVarint(8, params.seq === 1 ? 1 : 0));
+  parts.push(pbVarint(8, !videoCall && params.seq === 1 ? 1 : 0));
   parts.push(pbVarint(9, 0));
   parts.push(pbVarint(10, 0));
   parts.push(pbVarint(11, params.sendPackets));
   parts.push(pbVarint(12, params.recvPackets));
-  parts.push(pbVarint(13, params.seq === 1 ? 1 : 0));
+  parts.push(pbVarint(13, !videoCall && params.seq === 1 ? 1 : 0));
   parts.push(pbVarint(14, params.sendBytes));
   parts.push(pbVarint(15, 0));
   // 原生视频样本固定为 1；旧语音模板的 3 会让服务端把它当成另一种终端。
   parts.push(pbVarint(16, videoCall ? 1 : 3));
   parts.push(pbVarint(17, 1));
-  // f18：网络描述，沿用已通过真机校验的固定样本。
-  parts.push(
-    pbBytes(
-      18,
-      Uint8Array.from(
-        '0802120a0d6f14122410c03e1802180120cf01285130513804400348b05b50255800'
-          .match(/../g)!
-          .map((h) => parseInt(h, 16)),
+  // 当前 GCS 和已建立的直连通道分别上报。未测量的质量指标留空。
+  for (const { kind, ip, port } of params.paths ?? []) {
+    const address = [pbVarint(2, port), pbVarint(3, 2)];
+    if (ip.length === 4)
+      address.unshift(pbFixed32(1, new DataView(ip.buffer, ip.byteOffset, 4).getUint32(0, true)));
+    else if (ip.length === 16) address.push(pbBytes(5, ip));
+    else continue;
+    parts.push(
+      pbBytes(
+        18,
+        concat([pbVarint(1, kind), pbBytes(2, concat(address)), pbVarint(3, kind === 2 ? 1 : 4)]),
       ),
-    ),
-  );
+    );
+  }
   // f19：本端 Penguins 解码状态。`2` 在最后一字节 = 支持 Opus 解码。
   parts.push(pbBytes(19, Uint8Array.from([0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x01, 0x00])));
-  parts.push(pbVarint(20, 0));
+  parts.push(pbVarint(20, params.flowTypeId ?? 0));
   parts.push(pbVarint(22, 100)); // 质量分
   for (let i = 23; i <= 33; i++) parts.push(pbVarint(i, 0));
   parts.push(pbVarint(36, 0));
   for (let i = 38; i <= 39; i++) parts.push(pbVarint(i, 0));
-  parts.push(pbVarint(40, videoCall ? 2 : 0));
-  parts.push(pbVarint(42, videoCall ? 45000 : 0)); // 收发带宽预算
+  const sentVideo = videoCall && params.video !== undefined;
+  parts.push(pbVarint(40, sentVideo ? 2 : 0));
+  parts.push(pbVarint(42, sentVideo ? 45000 : 0)); // 发帧后暂沿用原有估算值
   for (let i = 43; i <= 45; i++) parts.push(pbVarint(i, 0));
   for (let i = 46; i <= 53; i++) parts.push(pbVarint(i, 0xffff));
   parts.push(pbVarint(56, 0));

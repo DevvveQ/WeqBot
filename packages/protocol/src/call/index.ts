@@ -140,6 +140,7 @@ export {
 export type {
   GcsHeadFields,
   GcsPacket,
+  GcsReportPath,
   CallEventPush,
   AudioPacketHeader,
   AudioFrame,
