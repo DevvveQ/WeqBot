@@ -462,7 +462,10 @@ test('引用元素支持单独裸发送并过滤无法编码的空原消息预�
   });
   const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody as RawMessageBody['body'];
   const elems = body?.richText?.elems ?? [];
-  assert.equal(elems.length, 1);
-  assert.equal(elems[0]?.replyElement?.origMsgSeq?.[0], 4786);
-  assert.equal(elems[0]?.replyElement?.origElementsRaw?.length, 1);
+  // 群聊非纯文本默认在正文前写入 generalFlags 与 bubble 两个装扮元素。
+  assert.equal(elems.length, 3);
+  assert.ok(elems[0]?.generalFlags);
+  assert.ok(elems[1]?.bubble);
+  assert.equal(elems[2]?.replyElement?.origMsgSeq?.[0], 4786);
+  assert.equal(elems[2]?.replyElement?.origElementsRaw?.length, 1);
 });
