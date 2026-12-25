@@ -124,7 +124,7 @@ test('排行榜可按日期选择时间戳，并解析榜单和日历', async (t
       rank_module: {
         rank_list: [
           {
-            uin: 2863253201,
+            uin: 10002,
             icon: 'https://example/i',
             nick: '示例',
             steps: 12927,
@@ -174,7 +174,7 @@ test('排行榜可按日期选择时间戳，并解析榜单和日历', async (t
     platform_id: 2,
   });
   assert.equal(result.timestamp, 1798237253681);
-  assert.equal(result.pageData.rankModule.rankList[0]?.uin, '2863253201');
+  assert.equal(result.pageData.rankModule.rankList[0]?.uin, '10002');
   assert.equal(result.pageData.rankModule.rankList[0]?.deviceInfo?.device?.name, 'Apple Watch');
   assert.equal(result.pageData.stepModule?.weeklyRecord?.curWeekAvg, 12116);
   assert.equal(result.calendarData?.stepDatas[0]?.step, 12927);
