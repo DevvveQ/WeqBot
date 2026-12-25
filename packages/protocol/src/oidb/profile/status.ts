@@ -9,7 +9,9 @@
 // `oidb-services/profile/set-input-status.ts`、`oidb-services/extras/get-stranger-status.ts`。
 //
 // 签名（scripts/probe-sign.ts）：
-//   - `SetStatus` 三端都不签；若真机被拒，回退 `StatSvc.SetStatusFromClient`。
+//   - `SetStatus` 三端都不签；官方 `MSFWhiteListConfig` 将其归入主连接白名单，
+//     未注册的借用 SSO 连接上服务端可能直接回 0 字节空包（且旧 `StatSvc.SetStatusFromClient`
+//     返回 cReplyCode=82），空回包必须按失败处理，不能误判为 `errCode=0`。
 //   - 0xCD4_1 三端都不签。
 //   - 0xFE1_2 Linux 不签、Windows 签（macOS 实测前跟 Windows）。
 
@@ -90,13 +92,27 @@ export namespace SetOnlineStatus {
     };
   };
 
+  const EMPTY_REPLY_ERROR = 'QQ 未受理在线状态切换（返回空回执），请直接在 QQ 中切换';
+
   export const deserialize = (body: Record<string, unknown>): void => {
+    const hasCode = typeof body.errCode === 'number' || typeof body.errCode === 'bigint';
+    const hasMsg = typeof body.errMsg === 'string' && body.errMsg.length > 0;
+    if (!hasCode && !hasMsg) {
+      throw new Error(EMPTY_REPLY_ERROR);
+    }
     const errMsg = typeof body.errMsg === 'string' ? body.errMsg : '';
     const errCode = toInt(body.errCode);
     // 服务端成功时可能回 "set status success"；其他非空文案都按失败处理。
     if (errCode !== 0 || (errMsg && errMsg !== 'set status success')) {
-      throw new Error(`设置在线状态失败：code=${errCode} ${errMsg}`);
+      throw new Error(`设置在线状态失败：code=${errCode} ${errMsg}`.trim());
     }
+  };
+
+  export const decodeResponse = (bytes: Uint8Array): void => {
+    if (bytes.length === 0) {
+      throw new Error(EMPTY_REPLY_ERROR);
+    }
+    deserialize(decode(SET_STATUS_RESP, bytes, { strict: true }));
   };
 
   export const invoke = (nt: TrpcNative, pid: number, params: Params): Promise<void> =>
@@ -122,6 +138,7 @@ export namespace SetDiyOnlineStatus {
   };
 
   export const deserialize = SetOnlineStatus.deserialize;
+  export const decodeResponse = SetOnlineStatus.decodeResponse;
 
   export const invoke = (nt: TrpcNative, pid: number, params: Params): Promise<void> =>
     invokeTrpc(nt, pid, SetDiyOnlineStatus as TrpcSpec<Params, void>, params);
