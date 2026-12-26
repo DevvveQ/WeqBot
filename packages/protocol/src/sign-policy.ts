@@ -78,8 +78,8 @@ export const SIGN_RULES = {
   'OidbSvcTrpcTcp.0x11ec_1': { sign: 'all', mode2: true },
   'OidbSvcTrpcTcp.0x6d9_4': { sign: 'all', mode2: true },
   'OidbSvcTrpcTcp.0x89a_0': { sign: 'all' },
-  // 2026-12-27 Windows 实测不签名；Linux / macOS 沿用先前登记。
-  'OidbSvcTrpcTcp.0x89a_8': { sign: { linux: true, win32: false, darwin: true } },
+  // 2026-12-27 Windows / Linux 均实测不签名；macOS 沿用先前登记。
+  'OidbSvcTrpcTcp.0x89a_8': { sign: { linux: false, win32: false, darwin: true } },
   'OidbSvcTrpcTcp.0x89a_15': { sign: 'all', mode2: true },
   'OidbSvcTrpcTcp.0x93d7_1': { sign: 'all', mode2: true },
   'trpc.group.long_msg_interface.MsgService.SsoRecvLongMsg': { sign: 'all' },
@@ -294,10 +294,11 @@ export const SIGN_RULES = {
     sign: { linux: false, win32: false, darwin: false },
   },
 
-  // ─── 2026-12-27 Windows 全量补测（QQ 9.9.37-54395，probe-sign）──────────────
-  // 本轮补齐此前 Windows 未实测的全部命令；正对照 `0x88d_0` 通过（sign=28），
-  // 156 条命中、0 丢帧、0 解析错误。以下 8 条原先只在 UNCONFIRMED_SIGN_COMMANDS
-  // 挂待确认，Windows 实测全部不签名，据此显式登记为 none；其他平台仍待补测。
+  // ─── 2026-12-27 Windows / Linux 全量补测（probe-sign）────────────────────
+  // 本轮补齐此前 Windows / Linux 未实测的全部命令；正对照 `0x88d_0` 分别
+  // 通过（Windows sign=28、Linux sign=48），均 0 丢帧、0 解析错误。以下 8 条
+  // 原先只在 UNCONFIRMED_SIGN_COMMANDS 挂待确认，Windows / Linux 实测全部
+  // 不签名，据此显式登记为 none；macOS 仍待补测。
   // ⚠️ 正文为占位：签名结论看命令字，真实业务正文成功率仍未验收。
   'Groupeffect.commop': { sign: 'none' }, // 入群特效查询
   'OidbSvcTrpcTcp.0x9130_0': { sign: 'none' }, // 非好友备注列表拉取
@@ -318,8 +319,9 @@ export const SIGN_RULES = {
  * 2026-11-15：P8 新增的 8 条在 Linux 实测后也全部转入
  * `SIGN_RULES` 的逐端声明 —— 其中 `0x88d_0` **要签名**，其余 7 条不签。
  *
- * 2026-12-27：最后 8 条在 Windows（QQ 9.9.37-54395）实测后全部转入
- * `SIGN_RULES` 的 `sign: 'none'`；当前没有缺签名依据的命令。
+ * 2026-12-27：最后 8 条在 Windows（QQ 9.9.37-54395）/ Linux（QQ 3.2.36-55723）
+ * 实测后全部转入 `SIGN_RULES` 的 `sign: 'none'`；当前没有缺签名依据的命令。
+ * Windows / Linux 待测清单已清空，仅 macOS 尚有推断结论待补测。
  *
  * 空间 V4 详情是 **raw SSO（不套 OIDB 信封）**，所以不会被 `sign-coverage.test.ts`
  * 的 OIDB 扫描覆盖；运行时查不到登记仍会给出一次未登记警告。
