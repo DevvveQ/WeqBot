@@ -3,7 +3,7 @@
  *
  * 锁三件事：
  *   1. 任一平台已实测的命令**不会**再出现在该平台的待测清单里；
- *   2. Windows / Linux 全量补测后待测清单已清空，macOS 仍有推断结论待实测；
+ *   2. Windows / Linux / macOS 全量补测后，三端待测清单均已清空；
  *   3. 2026-11-14 补测的那批 Windows / macOS 命令已从清单里消失。
  */
 
@@ -23,22 +23,14 @@ test('已实测的命令不再出现在对应平台的待测清单', () => {
   }
 });
 
-test('Windows / Linux 待测清单已清空，macOS 仍有推断结论待实测', () => {
-  for (const platform of ['win32', 'linux'] as const) {
+test('三端待测清单均已清空', () => {
+  for (const platform of ['win32', 'linux', 'darwin'] as const) {
     assert.deepEqual(
       auditSignRules({ platform }),
       [],
       `${platform} 全部命令已实测，待测清单应为空`,
     );
   }
-
-  const entries = auditSignRules({ platform: 'darwin' });
-  assert.ok(entries.length > 20, `darwin 待测清单异常地短（${entries.length}）`);
-
-  // macOS 的实测还没做全：清单里要么是「完全未登记」（missing），要么是
-  // 「从别的平台推断」（inferred）。两者都必须在本平台实测。
-  const inferred = entries.filter((entry) => entry.priority === 'inferred');
-  assert.ok(inferred.length > 20, 'darwin 的推断结论应该很多（实测尚未覆盖）');
 });
 
 test('2026-11-14 补测的 Windows / macOS 命令已移出待测清单', () => {
@@ -67,7 +59,11 @@ test('未登记命令优先于推断结论', () => {
 });
 
 test('--commands 输出的 OIDB 命令能转成裸 cmd 形态', () => {
-  const entries = auditSignRules({ platform: 'darwin' });
+  // 三端待测清单都已清空，这里用一条未登记的 OIDB 命令验证输出形态。
+  const entries = auditSignRules({
+    platform: 'darwin',
+    commands: ['OidbSvcTrpcTcp.0xffff_1'],
+  });
   const oidb = entries.find((entry) => entry.command.startsWith('OidbSvcTrpcTcp.'));
   assert.ok(oidb);
   const bare = /^OidbSvcTrpcTcp\.(0x[0-9a-f]+_\d+)$/.exec(oidb.command);

@@ -78,8 +78,8 @@ export const SIGN_RULES = {
   'OidbSvcTrpcTcp.0x11ec_1': { sign: 'all', mode2: true },
   'OidbSvcTrpcTcp.0x6d9_4': { sign: 'all', mode2: true },
   'OidbSvcTrpcTcp.0x89a_0': { sign: 'all' },
-  // 2026-12-27 Windows / Linux 均实测不签名；macOS 沿用先前登记。
-  'OidbSvcTrpcTcp.0x89a_8': { sign: { linux: false, win32: false, darwin: true } },
+  // 2026-12-27 Windows / Linux、2026-12-28 macOS 均实测不签名。
+  'OidbSvcTrpcTcp.0x89a_8': { sign: { linux: false, win32: false, darwin: false } },
   'OidbSvcTrpcTcp.0x89a_15': { sign: 'all', mode2: true },
   'OidbSvcTrpcTcp.0x93d7_1': { sign: 'all', mode2: true },
   'trpc.group.long_msg_interface.MsgService.SsoRecvLongMsg': { sign: 'all' },
@@ -144,8 +144,8 @@ export const SIGN_RULES = {
   'OidbSvcTrpcTcp.0x8fc_2': { sign: 'none' },
   'OidbSvcTrpcTcp.0xb5d_44': { sign: 'none' },
   'OidbSvcTrpcTcp.0xcd4_1': { sign: 'none' }, // 私聊正在输入
-  // 桌面 QQ 的完整在线状态查询：2026-12-27 Windows 实测签名（sign=28），其余端沿用不签名。
-  'OidbSvcTrpcTcp.0x116c_1': { sign: { linux: false, win32: true, darwin: false } },
+  // 桌面 QQ 的完整在线状态查询：2026-12-27 Windows、2026-12-28 macOS 实测签名（sign=28），Linux 沿用不签名。
+  'OidbSvcTrpcTcp.0x116c_1': { sign: { linux: false, win32: true, darwin: true } },
   'OidbSvcTrpcTcp.0xcde_2': { sign: 'none' },
   'OidbSvcTrpcTcp.0xd69_0': { sign: 'none' },
   'OidbSvcTrpcTcp.0x113b_1': { sign: 'none' },
@@ -197,8 +197,8 @@ export const SIGN_RULES = {
   'OidbSvcTrpcTcp.0x9164_2': { sign: 'none' }, // 读管理员权限
   'OidbSvcTrpcTcp.0x9c1c_2': { sign: 'none' }, // 写管理员权限
   'OidbSvcTrpcTcp.0x904_1': { sign: 'none' }, // 写管理员接收验证
-  // 读管理员接收验证：Linux 实测不签；2026-12-27 Windows 实测签名（sign=28），macOS 沿用不签。
-  'OidbSvcTrpcTcp.0xfe7_4': { sign: { linux: false, win32: true, darwin: false } },
+  // 读管理员接收验证：Linux 实测不签；2026-12-27 Windows、2026-12-28 macOS 实测签名（sign=28）。
+  'OidbSvcTrpcTcp.0xfe7_4': { sign: { linux: false, win32: true, darwin: true } },
   'OidbSvcTrpcTcp.0xef0_1': { sign: 'none' }, // 读群扩展信息
   'OidbSvcTrpcTcp.0xf00_3': { sign: 'none' }, // 写群扩展信息
   'OidbSvcTrpcTcp.0x9436_0': { sign: 'none' },
@@ -294,11 +294,10 @@ export const SIGN_RULES = {
     sign: { linux: false, win32: false, darwin: false },
   },
 
-  // ─── 2026-12-27 Windows / Linux 全量补测（probe-sign）────────────────────
-  // 本轮补齐此前 Windows / Linux 未实测的全部命令；正对照 `0x88d_0` 分别
-  // 通过（Windows sign=28、Linux sign=48），均 0 丢帧、0 解析错误。以下 8 条
-  // 原先只在 UNCONFIRMED_SIGN_COMMANDS 挂待确认，Windows / Linux 实测全部
-  // 不签名，据此显式登记为 none；macOS 仍待补测。
+  // ─── 2026-12-27 Windows / Linux、2026-12-28 macOS 全量补测（probe-sign）──
+  // 本轮补齐此前三端未实测的全部命令；正对照 `0x88d_0` 分别通过（Windows /
+  // macOS sign=28、Linux sign=48），均 0 丢帧、0 解析错误。以下 8 条原先只在
+  // UNCONFIRMED_SIGN_COMMANDS 挂待确认，三端实测全部不签名，据此显式登记为 none。
   // ⚠️ 正文为占位：签名结论看命令字，真实业务正文成功率仍未验收。
   'Groupeffect.commop': { sign: 'none' }, // 入群特效查询
   'OidbSvcTrpcTcp.0x9130_0': { sign: 'none' }, // 非好友备注列表拉取
@@ -321,7 +320,8 @@ export const SIGN_RULES = {
  *
  * 2026-12-27：最后 8 条在 Windows（QQ 9.9.37-54395）/ Linux（QQ 3.2.36-55723）
  * 实测后全部转入 `SIGN_RULES` 的 `sign: 'none'`；当前没有缺签名依据的命令。
- * Windows / Linux 待测清单已清空，仅 macOS 尚有推断结论待补测。
+ *
+ * 2026-12-28：macOS（QQ 7.0.0-52194）全量补测后，三端待测清单均已清空。
  *
  * 空间 V4 详情是 **raw SSO（不套 OIDB 信封）**，所以不会被 `sign-coverage.test.ts`
  * 的 OIDB 扫描覆盖；运行时查不到登记仍会给出一次未登记警告。
