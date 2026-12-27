@@ -52,6 +52,7 @@ export * from './group-essence';
 export * from './group-honor';
 export * from './group-lucky-word';
 export * from './friend-lucky-word';
+export * from './lucky-word-limit';
 export * from './group-notice';
 export * from './group-signin';
 

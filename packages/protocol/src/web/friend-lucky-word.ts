@@ -1,6 +1,7 @@
 /** 私聊幸运字符。OIDB 的 bytes 是 Base64，活动图鉴使用普通 JSON。 */
 import { computeBkn, cookieHeader, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestJson } from './http';
+import { isLuckyWordDailyLimitMessage, LUCKY_WORD_DAILY_LIMIT_MESSAGE } from './lucky-word-limit';
 
 const origin = 'https://ti.qq.com';
 const catalogPath = '/trpc-proxy/qqva/qc_luckyword_server/qc_luckyword_server/getWordModList';
@@ -12,6 +13,16 @@ interface Status {
   ErrorInfo?: string;
   retCode?: number;
   error?: string;
+}
+
+export class FriendLuckyWordError extends Error {
+  constructor(
+    message: string,
+    readonly kind?: 'daily-limit',
+  ) {
+    super(message);
+    this.name = 'FriendLuckyWordError';
+  }
 }
 
 async function request<T>(cred: WebCredential, friend: string, op: Operation, body: object) {
@@ -34,7 +45,12 @@ async function request<T>(cred: WebCredential, friend: string, op: Operation, bo
     retry: op === 'catalog' || op === '0xdd3' ? WEB_READ_RETRY : undefined,
   });
   if (op === 'catalog' ? data.retCode !== 0 : data.ErrorCode !== 0 || data.ActionStatus !== 'OK') {
-    throw new Error(data.ErrorInfo || data.error || '幸运词请求失败，请刷新后核对');
+    const message = data.ErrorInfo || data.error || '幸运词请求失败，请刷新后核对';
+    const kind = isLuckyWordDailyLimitMessage(message) ? 'daily-limit' : undefined;
+    throw new FriendLuckyWordError(
+      kind === 'daily-limit' ? LUCKY_WORD_DAILY_LIMIT_MESSAGE : message,
+      kind,
+    );
   }
   return data;
 }
@@ -62,7 +78,9 @@ function decode(value?: string) {
   return Buffer.from(value ?? '', 'base64').toString('utf8');
 }
 function imageUrl(value = '') {
-  return /^https?:\/\/(?:static-res\.qq\.com|sqimg\.qq\.com|tianquan\.gtimg\.cn|qq-web\.cdn-go\.cn)\//i.test(value)
+  return /^https?:\/\/(?:static-res\.qq\.com|sqimg\.qq\.com|tianquan\.gtimg\.cn|qq-web\.cdn-go\.cn)\//i.test(
+    value,
+  )
     ? value.replace(/^http:/i, 'https:')
     : '';
 }
@@ -138,18 +156,32 @@ export async function equipFriendLuckyWord(cred: WebCredential, friend: string, 
 }
 
 export async function drawFriendLuckyWord(cred: WebCredential, friend: string) {
-  const data = await request<{
+  let data: {
     card_id?: string;
     card_word?: string;
     card_url?: string;
     rpt_wording?: string[];
-  }>(cred, friend, '0xdd0', { uin: Number(cred.uin), frd_uin: Number(friend) });
+  };
+  try {
+    data = await request(cred, friend, '0xdd0', {
+      uin: Number(cred.uin),
+      frd_uin: Number(friend),
+    });
+  } catch (error) {
+    if (error instanceof FriendLuckyWordError && error.kind === 'daily-limit')
+      return { card: null, description: LUCKY_WORD_DAILY_LIMIT_MESSAGE, limitReached: true };
+    throw error;
+  }
   const id = decode(data.card_id);
   const name = decode(data.card_word);
   const description = data.rpt_wording?.map(decode).join(' ') ?? '';
-  if (id === '900001' || name === 'null') return { card: null, description };
+  if (id === '900001' || name === 'null') return { card: null, description, limitReached: false };
   if (!/^\d+$/.test(id) || !name) throw new Error('抽取结果未知，请刷新字符库核对');
-  return { card: { id, name, image: imageUrl(decode(data.card_url)) }, description };
+  return {
+    card: { id, name, image: imageUrl(decode(data.card_url)) },
+    description,
+    limitReached: false,
+  };
 }
 
 interface Module {

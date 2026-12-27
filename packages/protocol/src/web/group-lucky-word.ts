@@ -17,6 +17,7 @@
 
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestJson } from './http';
+import { isLuckyWordDailyLimitMessage, LUCKY_WORD_DAILY_LIMIT_MESSAGE } from './lucky-word-limit';
 
 /** 幸运词图片 CDN 前缀；回包里的 `url_prefix` 缺失时用它。 */
 export const GROUP_LUCKY_WORD_IMAGE_PREFIX = 'https://tianquan.gtimg.cn/groupluckyword/item';
@@ -102,12 +103,18 @@ export interface GroupLuckyWordPage {
   memberPrivilege: number;
 }
 
-/** 抽取结果：新词 + 抽取者。 */
+/**
+ * 抽取结果：新词 + 抽取者。
+ *
+ * 没抽中或今日次数已用完属于正常结果，不抛错；此时 `word` 为 `null`。
+ */
 export interface GroupLuckyWordDrawResult {
-  word: GroupLuckyWordInfo;
+  word: GroupLuckyWordInfo | null;
   chosenUin: string;
   chosenNick: string;
   chosenTime: number;
+  /** 今日抽取次数已用完，本次没有消耗次数。 */
+  limitReached: boolean;
 }
 
 interface RawLightUpConfig {
@@ -175,6 +182,7 @@ export class GroupLuckyWordError extends Error {
   constructor(
     message: string,
     readonly retcode?: number,
+    readonly kind?: 'daily-limit',
   ) {
     super(message);
     this.name = 'GroupLuckyWordError';
@@ -190,9 +198,15 @@ function ensureOk(ret: RawCallResult, action: string): void {
   const code = ret.retcode ?? 0;
   if (code === 0) return;
   const message = ret.retmsg ?? ret.msg ?? '';
-  const detail = message ? `${action}失败：${message}` : `${action}失败（返回码 ${code}）`;
+  const kind = isLuckyWordDailyLimitMessage(message) ? 'daily-limit' : undefined;
+  const detail =
+    kind === 'daily-limit'
+      ? LUCKY_WORD_DAILY_LIMIT_MESSAGE
+      : message
+        ? `${action}失败：${message}`
+        : `${action}失败（返回码 ${code}）`;
   if (authRetcode(code)) throw new WebAuthError(detail, code);
-  throw new GroupLuckyWordError(detail, code);
+  throw new GroupLuckyWordError(detail, code, kind);
 }
 
 function num(value: unknown): number {
@@ -257,11 +271,7 @@ export function mapGroupLuckyWordEquipped(
 }
 
 /** 图片地址；`index` 从 0（未点亮）到 `charCount`（全部点亮）。 */
-export function groupLuckyWordImageUrl(
-  imagePrefix: string,
-  wordId: string,
-  index: number,
-): string {
+export function groupLuckyWordImageUrl(imagePrefix: string, wordId: string, index: number): string {
   const prefix = (imagePrefix || GROUP_LUCKY_WORD_IMAGE_PREFIX).replace(/\/+$/, '');
   const safeIndex = Math.max(0, Math.trunc(index));
   return `${prefix}/${encodeURIComponent(wordId)}/pic-${safeIndex}.png`;
@@ -382,20 +392,29 @@ export async function drawGroupLuckyWord(
   cred: WebCredential,
   groupCode: string,
 ): Promise<GroupLuckyWordDrawResult> {
-  const ret = await postLuckyWord<RawDrawRet>(
-    cred,
-    'draw_lottery',
-    { group_code: groupCodeValue(groupCode) },
-    '抽取群幸运词',
-    false,
-  );
+  let ret: RawDrawRet;
+  try {
+    ret = await postLuckyWord<RawDrawRet>(
+      cred,
+      'draw_lottery',
+      { group_code: groupCodeValue(groupCode) },
+      '抽取群幸运词',
+      false,
+    );
+  } catch (error) {
+    if (error instanceof GroupLuckyWordError && error.kind === 'daily-limit')
+      return { word: null, chosenUin: '', chosenNick: '', chosenTime: 0, limitReached: true };
+    throw error;
+  }
   const raw = ret.data?.word_info;
-  if (!raw?.word_info?.word_id) throw new Error('抽取群幸运词的回包缺少词信息');
+  if (!raw?.word_info?.word_id)
+    return { word: null, chosenUin: '', chosenNick: '', chosenTime: 0, limitReached: false };
   return {
     word: mapWordInfo(raw.word_info),
     chosenUin: raw.chosen_uin == null ? '' : String(raw.chosen_uin),
     chosenNick: raw.chosen_nick ?? '',
     chosenTime: num(raw.chosen_time),
+    limitReached: false,
   };
 }
 

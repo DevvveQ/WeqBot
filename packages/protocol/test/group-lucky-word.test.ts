@@ -198,7 +198,7 @@ test('切换与启用只发一次，字段与抓包一致', async () => {
   assert.deepEqual(JSON.parse(String(calls[2]!.init?.body)), { group_code: 839351743, cmd: 0 });
 });
 
-test('抽取返回词与抽取者；缺词信息判为格式异常', async () => {
+test('抽取返回词与抽取者；缺词信息按没抽中返回，不抛格式异常', async () => {
   transport([
     {
       retcode: 0,
@@ -219,14 +219,32 @@ test('抽取返回词与抽取者；缺词信息判为格式异常', async () =>
     },
   ]);
   const result = await drawGroupLuckyWord(cred, '839351743');
-  assert.equal(result.word.wordId, '25');
-  assert.equal(result.word.wording, 'elixir');
+  assert.equal(result.word?.wordId, '25');
+  assert.equal(result.word?.wording, 'elixir');
   assert.equal(result.chosenUin, '10001');
   assert.equal(result.chosenTime, 1797178182);
   assert.equal(result.chosenNick, '');
+  assert.equal(result.limitReached, false);
 
   transport([{ retcode: 0, data: {} }]);
-  await assert.rejects(() => drawGroupLuckyWord(cred, '839351743'), /缺少词信息/);
+  assert.deepEqual(await drawGroupLuckyWord(cred, '839351743'), {
+    word: null,
+    chosenUin: '',
+    chosenNick: '',
+    chosenTime: 0,
+    limitReached: false,
+  });
+});
+
+test('今日次数用完按正常结果返回，不再当服务错误', async () => {
+  transport([{ retcode: 100, msg: 'over svip max times' }]);
+  assert.deepEqual(await drawGroupLuckyWord(cred, '839351743'), {
+    word: null,
+    chosenUin: '',
+    chosenNick: '',
+    chosenTime: 0,
+    limitReached: true,
+  });
 });
 
 test('抽取失败不重放（写操作只发一次）', async () => {

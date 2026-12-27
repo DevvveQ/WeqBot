@@ -74,7 +74,11 @@ test('抽空、抽中及切换失败均只提交一次', async (t) => {
     bodies.push(JSON.parse(String(init.body)));
     return Response.json(replies.shift());
   });
-  assert.deepEqual(await drawFriendLuckyWord(cred, peer), { card: null, description: '明天再来' });
+  assert.deepEqual(await drawFriendLuckyWord(cred, peer), {
+    card: null,
+    description: '明天再来',
+    limitReached: false,
+  });
   assert.deepEqual((await drawFriendLuckyWord(cred, peer)).card, {
     id: '100180',
     name: 'Llanfair',
@@ -83,6 +87,17 @@ test('抽空、抽中及切换失败均只提交一次', async (t) => {
   await assert.rejects(equipFriendLuckyWord(cred, peer, '100018'), /切换失败/);
   assert.equal(bodies.length, 3);
   assert.equal(bodies[2]?.card_id, 'MTAwMDE4');
+});
+
+test('私聊今日次数用完按正常抽取结果返回', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ErrorCode: 168, ErrorInfo: 'over svip max times' }),
+  );
+  assert.deepEqual(await drawFriendLuckyWord(cred, peer), {
+    card: null,
+    description: '今日抽取次数已用完，请明天再试。',
+    limitReached: true,
+  });
 });
 
 test('图鉴保留活动系列和隐藏 SSR', async (t) => {
