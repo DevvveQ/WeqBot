@@ -1,7 +1,7 @@
 /**
  * 批量在线状态列表（OIDB 0x116D_1）的请求 / 响应形状。
  *
- * 离线用例：请求对齐实测抓包固定开关，响应覆盖上线时间（tag 21）、
+ * 离线用例：请求对齐实测抓包固定开关，响应覆盖状态更新时间（tag 21）、
  * 同屏在线（tag 24）、最后在线时间（tag 25）以及自定义状态/电量详情。
  */
 
@@ -28,7 +28,7 @@ test('0x116d_1 请求按实测抓包固定开关编码，uid 不能为空', () =
   assert.throws(() => GetContactOnlineStatusList.serialize('   '), /uid/);
 });
 
-test('0x116d_1 解析列表条目里的上线时间 / 同屏在线 / 最后在线时间', () => {
+test('0x116d_1 解析列表条目里的状态更新时间 / 同屏在线 / 最后在线时间', () => {
   const custom = encode(
     message([
       { name: 'faceId', tag: 1, type: 'uint32' },
@@ -70,7 +70,7 @@ test('0x116d_1 解析列表条目里的上线时间 / 同屏在线 / 最后在�
         statusText: '手机在线',
         extStatus: 2000,
         details: custom,
-        onlineStart: { timestamp: 100 },
+        statusUpdate: { timestamp: 100 },
         sameScreenOnline: 1,
         lastOnlineAt: 200,
       },
@@ -81,7 +81,7 @@ test('0x116d_1 解析列表条目里的上线时间 / 同屏在线 / 最后在�
         statusText: '手机在线',
         extStatus: 1000,
         batteryStatus: 0x80 | 40,
-        onlineStart: { timestamp: 50 },
+        statusUpdate: { timestamp: 50 },
       },
       {
         uid: 'u_weather',
@@ -103,7 +103,7 @@ test('0x116d_1 解析列表条目里的上线时间 / 同屏在线 / 最后在�
       status: 10,
       statusText: '手机在线',
       extStatus: 2000,
-      onlineStartAt: 100,
+      statusUpdatedAt: 100,
       lastOnlineAt: 200,
       sameScreenOnline: true,
       customStatus: { faceId: 1, text: '在听歌', faceType: 2 },
@@ -114,7 +114,7 @@ test('0x116d_1 解析列表条目里的上线时间 / 同屏在线 / 最后在�
       status: 10,
       statusText: '手机在线',
       extStatus: 1000,
-      onlineStartAt: 50,
+      statusUpdatedAt: 50,
       sameScreenOnline: false,
       battery: { percent: 40, charging: true },
     },

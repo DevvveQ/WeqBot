@@ -415,7 +415,7 @@ export namespace GetContactOnlineStatus {
  *
  * 请求只带当前账号 uid 和一组固定开关，服务端返回最近一次在线状态快照列表。
  * 与 0x116C_1 的单条查询相比，单条里多出的关键语义：
- *   - tag 21 内层 tag 1：本次上线时间（Unix 秒，重新上线才刷新；0 = 未知）
+ *   - tag 21 内层 tag 1：状态更新时间（Unix 秒；切换状态时刷新，重新登录不刷新，需手动离线或全部设备下线后再上线；0 = 未知）
  *   - tag 24：同屏在线标记（1 = 同屏在线）
  *   - tag 25：最后在线/活跃时间（Unix 秒；在线时持续刷新，下线后停在最后一次）
  *   - tag 20：状态详情（自定义状态 / 天气），tag 17：电量字段
@@ -433,7 +433,7 @@ const ONLINE_STATUS_LIST_REQ = message([
   { name: 'field101', tag: 101, type: 'uint32' },
 ]);
 
-const ONLINE_START = message([{ name: 'timestamp', tag: 1, type: 'uint32' }]);
+const STATUS_UPDATE = message([{ name: 'timestamp', tag: 1, type: 'uint32' }]);
 
 const ONLINE_STATUS_LIST_ITEM = message([
   { name: 'uid', tag: 1, type: 'string' },
@@ -452,7 +452,7 @@ const ONLINE_STATUS_LIST_ITEM = message([
   { name: 'field18', tag: 18, type: 'bytes' },
   { name: 'field19', tag: 19, type: 'bytes' },
   { name: 'details', tag: 20, type: 'bytes' },
-  { name: 'onlineStart', tag: 21, type: ONLINE_START },
+  { name: 'statusUpdate', tag: 21, type: STATUS_UPDATE },
   { name: 'field22', tag: 22, type: 'uint32' },
   { name: 'sameScreenOnline', tag: 24, type: 'uint32' },
   { name: 'lastOnlineAt', tag: 25, type: 'uint32' },
@@ -475,8 +475,8 @@ export interface ContactOnlineStatusListItem {
   statusText?: string;
   /** 扩展状态（1028 听歌中、1030 天气、2000 自定义状态、1000 电量等）。 */
   extStatus?: number;
-  /** 本次上线时间（Unix 秒，对应 tag 21 内层 tag 1；0/缺失不输出）。 */
-  onlineStartAt?: number;
+  /** 状态更新时间（Unix 秒，对应 tag 21 内层 tag 1；0/缺失不输出）。 */
+  statusUpdatedAt?: number;
   /** 最后在线/活跃时间（Unix 秒，对应 tag 25）。 */
   lastOnlineAt?: number;
   /** 同屏在线（tag 24 == 1）。 */
@@ -498,8 +498,8 @@ function deserializeOnlineStatusListItem(
   const custom = extStatus === 2000 ? decodeDetails(STATUS_CUSTOM_EXT, details) : undefined;
   const weather = extStatus === WEATHER_STATUS ? contactWeather(details) : undefined;
   const battery = extStatus === BATTERY_STATUS ? contactBattery(raw.batteryStatus) : undefined;
-  const onlineStart = raw.onlineStart as Record<string, unknown> | undefined;
-  const onlineStartAt = onlineStart ? toInt(onlineStart.timestamp) : 0;
+  const statusUpdate = raw.statusUpdate as Record<string, unknown> | undefined;
+  const statusUpdatedAt = statusUpdate ? toInt(statusUpdate.timestamp) : 0;
   const lastOnlineAt = toInt(raw.lastOnlineAt);
   const statusText =
     typeof raw.statusText === 'string' && raw.statusText.length > 0 ? raw.statusText : undefined;
@@ -510,7 +510,7 @@ function deserializeOnlineStatusListItem(
   };
   if (statusText !== undefined) item.statusText = statusText;
   if (extStatus !== undefined) item.extStatus = extStatus;
-  if (onlineStartAt > 0) item.onlineStartAt = onlineStartAt;
+  if (statusUpdatedAt > 0) item.statusUpdatedAt = statusUpdatedAt;
   if (lastOnlineAt > 0) item.lastOnlineAt = lastOnlineAt;
   if (extStatus === 2000 && custom && typeof custom.text === 'string') {
     item.customStatus = {
