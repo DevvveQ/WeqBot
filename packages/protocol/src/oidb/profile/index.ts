@@ -28,6 +28,7 @@ export {
   SetInputStatus,
   GetUserOnlineStatus,
   GetContactOnlineStatus,
+  GetContactOnlineStatusList,
   unpackStatusWord,
 } from './status';
 export type {
@@ -37,6 +38,7 @@ export type {
   UserOnlineStatus,
   GetUserOnlineStatusParams,
   ContactOnlineStatus,
+  ContactOnlineStatusListItem,
 } from './status';
 export { SetProfile, SetSelfLongNick, PROFILE_FIELD } from './set-profile';
 export type { SetProfileParams, SetSelfLongNickParams } from './set-profile';

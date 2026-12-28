@@ -4,6 +4,7 @@
 //   0xCD4_1 — 设置私聊「正在输入」等输入状态
 //   0xFE1_2 key 27372 — 查询某个 uin 的在线 / 扩展状态
 //   0x116C_1 — 按 UID 读取完整在线状态（含自定义状态）
+//   0x116D_1 — 批量读取好友在线状态列表（含上线/最后在线时间、同屏在线）
 //
 // 搬运自 SnowLuma `core/src/bridge/apis/profile.ts`、
 // `oidb-services/profile/set-input-status.ts`、`oidb-services/extras/get-stranger-status.ts`。
@@ -403,6 +404,171 @@ export namespace GetContactOnlineStatus {
       nt,
       pid,
       GetContactOnlineStatus as OidbSpec<string, ContactOnlineStatus | null>,
+      uid,
+    );
+}
+
+// ───────────────────────── 批量在线状态列表 — 0x116D_1 ─────────────────────────
+
+/**
+ * 0x116D_1 批量在线状态列表。
+ *
+ * 请求只带当前账号 uid 和一组固定开关，服务端返回最近一次在线状态快照列表。
+ * 与 0x116C_1 的单条查询相比，单条里多出的关键语义：
+ *   - tag 21 内层 tag 1：本次上线时间（Unix 秒，重新上线才刷新；0 = 未知）
+ *   - tag 24：同屏在线标记（1 = 同屏在线）
+ *   - tag 25：最后在线/活跃时间（Unix 秒；在线时持续刷新，下线后停在最后一次）
+ *   - tag 20：状态详情（自定义状态 / 天气），tag 17：电量字段
+ *   - tag 15：在线终端文案（如「手机在线」），下线后不会清空
+ */
+const ONLINE_STATUS_LIST_REQ = message([
+  { name: 'uid', tag: 1, type: 'string' },
+  { name: 'field5', tag: 5, type: 'uint32' },
+  { name: 'field7', tag: 7, type: 'uint32', force: true },
+  { name: 'field8', tag: 8, type: 'uint32' },
+  { name: 'field9', tag: 9, type: 'uint32' },
+  { name: 'field10', tag: 10, type: 'uint32' },
+  { name: 'field11', tag: 11, type: 'uint32' },
+  { name: 'field100', tag: 100, type: 'uint32', force: true },
+  { name: 'field101', tag: 101, type: 'uint32' },
+]);
+
+const ONLINE_START = message([{ name: 'timestamp', tag: 1, type: 'uint32' }]);
+
+const ONLINE_STATUS_LIST_ITEM = message([
+  { name: 'uid', tag: 1, type: 'string' },
+  { name: 'status', tag: 2, type: 'uint32' },
+  { name: 'field3', tag: 3, type: 'uint32' },
+  { name: 'field5', tag: 5, type: 'uint32' },
+  { name: 'field6', tag: 6, type: 'uint32' },
+  { name: 'field10', tag: 10, type: 'uint32' },
+  { name: 'field11', tag: 11, type: 'uint32' },
+  { name: 'field12', tag: 12, type: 'uint32' },
+  { name: 'field13', tag: 13, type: 'uint32' },
+  { name: 'field14', tag: 14, type: 'uint32' },
+  { name: 'statusText', tag: 15, type: 'string' },
+  { name: 'extStatus', tag: 16, type: 'uint32' },
+  { name: 'batteryStatus', tag: 17, type: 'uint32' },
+  { name: 'field18', tag: 18, type: 'bytes' },
+  { name: 'field19', tag: 19, type: 'bytes' },
+  { name: 'details', tag: 20, type: 'bytes' },
+  { name: 'onlineStart', tag: 21, type: ONLINE_START },
+  { name: 'field22', tag: 22, type: 'uint32' },
+  { name: 'sameScreenOnline', tag: 24, type: 'uint32' },
+  { name: 'lastOnlineAt', tag: 25, type: 'uint32' },
+]);
+
+const ONLINE_STATUS_LIST_RESP = message([
+  { name: 'uid', tag: 1, type: 'string' },
+  { name: 'field2', tag: 2, type: 'uint32' },
+  { name: 'field3', tag: 3, type: 'uint32' },
+  { name: 'entries', tag: 5, type: ONLINE_STATUS_LIST_ITEM, repeated: true },
+  { name: 'field100', tag: 100, type: 'uint32' },
+  { name: 'field101', tag: 101, type: 'uint32' },
+]);
+
+export interface ContactOnlineStatusListItem {
+  uid: string;
+  /** 主状态：10 在线 / 11 移动端在线（统一折算为 10）/ 20 无详情；其余原样保留。 */
+  status: number;
+  /** 在线终端文案，如「手机在线」「电脑在线」。 */
+  statusText?: string;
+  /** 扩展状态（1028 听歌中、1030 天气、2000 自定义状态、1000 电量等）。 */
+  extStatus?: number;
+  /** 本次上线时间（Unix 秒，对应 tag 21 内层 tag 1；0/缺失不输出）。 */
+  onlineStartAt?: number;
+  /** 最后在线/活跃时间（Unix 秒，对应 tag 25）。 */
+  lastOnlineAt?: number;
+  /** 同屏在线（tag 24 == 1）。 */
+  sameScreenOnline: boolean;
+  customStatus?: { faceId: number; text: string; faceType: number };
+  weather?: WeatherStatusDetails;
+  battery?: { percent: number; charging: boolean };
+}
+
+function deserializeOnlineStatusListItem(
+  raw: Record<string, unknown>,
+): ContactOnlineStatusListItem | null {
+  const uid = typeof raw.uid === 'string' ? raw.uid : '';
+  if (!uid) return null;
+  const rawStatus = toInt(raw.status);
+  const hasExtStatus = raw.extStatus !== undefined && raw.extStatus !== null;
+  const extStatus = hasExtStatus ? toInt(raw.extStatus) : undefined;
+  const details = raw.details;
+  const custom = extStatus === 2000 ? decodeDetails(STATUS_CUSTOM_EXT, details) : undefined;
+  const weather = extStatus === WEATHER_STATUS ? contactWeather(details) : undefined;
+  const battery = extStatus === BATTERY_STATUS ? contactBattery(raw.batteryStatus) : undefined;
+  const onlineStart = raw.onlineStart as Record<string, unknown> | undefined;
+  const onlineStartAt = onlineStart ? toInt(onlineStart.timestamp) : 0;
+  const lastOnlineAt = toInt(raw.lastOnlineAt);
+  const statusText =
+    typeof raw.statusText === 'string' && raw.statusText.length > 0 ? raw.statusText : undefined;
+  const item: ContactOnlineStatusListItem = {
+    uid,
+    status: rawStatus === 11 ? 10 : rawStatus,
+    sameScreenOnline: toInt(raw.sameScreenOnline) === 1,
+  };
+  if (statusText !== undefined) item.statusText = statusText;
+  if (extStatus !== undefined) item.extStatus = extStatus;
+  if (onlineStartAt > 0) item.onlineStartAt = onlineStartAt;
+  if (lastOnlineAt > 0) item.lastOnlineAt = lastOnlineAt;
+  if (extStatus === 2000 && custom && typeof custom.text === 'string') {
+    item.customStatus = {
+      text: custom.text,
+      faceId: toInt(custom.faceId),
+      faceType: toInt(custom.faceType),
+    };
+  }
+  if (weather) item.weather = weather;
+  if (battery) item.battery = battery;
+  return item;
+}
+
+export namespace GetContactOnlineStatusList {
+  export const command = 0x116d;
+  export const subCommand = 1;
+  export const reqSchema = ONLINE_STATUS_LIST_REQ;
+  export const respSchema = ONLINE_STATUS_LIST_RESP;
+
+  export type Params = string;
+  export type Item = ContactOnlineStatusListItem;
+
+  export const serialize = (uid: string): Record<string, unknown> => {
+    const value = String(uid ?? '').trim();
+    if (!value) throw new Error('uid 不能为空');
+    return {
+      uid: value,
+      field5: 1,
+      field7: 0,
+      field8: 1,
+      field9: 1,
+      field10: 1,
+      field11: 1,
+      field100: 0,
+      field101: 400,
+    };
+  };
+
+  export const deserialize = (body: Record<string, unknown>): ContactOnlineStatusListItem[] => {
+    const rawEntries = (body.entries as Record<string, unknown>[] | undefined) ?? [];
+    const result: ContactOnlineStatusListItem[] = [];
+    for (const raw of rawEntries) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = deserializeOnlineStatusListItem(raw);
+      if (item) result.push(item);
+    }
+    return result;
+  };
+
+  export const invoke = (
+    nt: OidbNative,
+    pid: number,
+    uid: string,
+  ): Promise<ContactOnlineStatusListItem[]> =>
+    invokeOidb(
+      nt,
+      pid,
+      GetContactOnlineStatusList as OidbSpec<string, ContactOnlineStatusListItem[]>,
       uid,
     );
 }

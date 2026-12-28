@@ -146,6 +146,8 @@ export const SIGN_RULES = {
   'OidbSvcTrpcTcp.0xcd4_1': { sign: 'none' }, // 私聊正在输入
   // 桌面 QQ 的完整在线状态查询：2026-12-27 Windows、2026-12-28 macOS 实测签名（sign=28），Linux 沿用不签名。
   'OidbSvcTrpcTcp.0x116c_1': { sign: { linux: false, win32: true, darwin: true } },
+  // 批量在线状态列表：2026-12-29 Windows 实测不签名可读（未签直接拿到 214 条）；Linux / macOS 沿用待补测。
+  'OidbSvcTrpcTcp.0x116d_1': { sign: 'none' },
   'OidbSvcTrpcTcp.0xcde_2': { sign: 'none' },
   'OidbSvcTrpcTcp.0xd69_0': { sign: 'none' },
   'OidbSvcTrpcTcp.0x113b_1': { sign: 'none' },
