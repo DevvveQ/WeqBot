@@ -351,7 +351,7 @@ test('非法日期、账号和互斥参数在请求前失败', async () => {
   await assert.rejects(getYundongCalendarStep(cred, { year: 2026, month: 13 }), /month/);
 });
 
-test('QQ 运动 UA 复用单源 Android 画像机型并保留 9.5.5，同时支持通过画像显式覆盖更高版本', async (t) => {
+test('QQ 运动 UA 复用单源 Android 画像机型并保留 9.5.5 正式版，同时支持通过画像显式覆盖更高版本', async (t) => {
   const calls = mockFetch(t, { step_datas: [], reach_days: 0, is_mark_old_user: false });
   const deviceOverride = createAndroidIdentityProfile({
     model: 'PHZ110',
@@ -360,6 +360,14 @@ test('QQ 运动 UA 复用单源 Android 画像机型并保留 9.5.5，同时支�
     buildId: 'UP1A.231005.007',
     screenWidth: 1264,
     screenHeight: 2780,
+  });
+  const samsungOverride = createAndroidIdentityProfile({
+    model: 'SM-S9210',
+    manufacturer: 'samsung',
+    androidVersion: '14',
+    buildId: 'UP1A.231005.007',
+    screenWidth: 1080,
+    screenHeight: 2340,
   });
   const newerQqOverride = createAndroidIdentityProfile({
     model: 'PHZ110',
@@ -376,15 +384,22 @@ test('QQ 运动 UA 复用单源 Android 画像机型并保留 9.5.5，同时支�
     await getYundongCalendarStep(cred, { year: 2026, month: 12 });
     const ua1 = calls[0]!.headers.get('user-agent') ?? '';
     assert.ok(ua1.startsWith('Dalvik/2.1.0 (Linux; U; Android 14; PHZ110 Build/UP1A.231005.007) '));
-    assert.ok(ua1.includes('V1_AND_SQ_9.5.5_17558_YYB_D QQ/9.5.5.44795'));
+    assert.ok(ua1.includes('V1_AND_SQ_9.5.5_17600_YYB_D QQ/9.5.5.44900'));
+    assert.ok(ua1.includes('AppId/537415742'));
     assert.ok(ua1.includes('Pixel/1264'));
-    assert.doesNotMatch(ua1, /2109119BC|TKQ1\.221114\.001|HDBM_T/);
+    assert.doesNotMatch(ua1, /2109119BC|TKQ1\.221114\.001|HDBM_T|537415280|9\.5\.5\.44795|17558/);
+
+    setDefaultAndroidIdentity(samsungOverride);
+    await getYundongCalendarStep(cred, { year: 2026, month: 12 });
+    const ua2 = calls[1]!.headers.get('user-agent') ?? '';
+    assert.ok(ua2.includes('V1_AND_SQ_9.5.5_17600_YYB_D QQ/9.5.5.44900'));
+    assert.ok(ua2.includes('AppId/537415743'));
 
     setDefaultAndroidIdentity(newerQqOverride);
     await getYundongCalendarStep(cred, { year: 2026, month: 12 });
-    const ua2 = calls[1]!.headers.get('user-agent') ?? '';
-    assert.equal(ua2, newerQqOverride.dalvikUa);
-    assert.ok(ua2.includes('V1_AND_SQ_9.6.0_18000_YYB_D QQ/9.6.0.50000'));
+    const ua3 = calls[2]!.headers.get('user-agent') ?? '';
+    assert.equal(ua3, newerQqOverride.dalvikUa);
+    assert.ok(ua3.includes('V1_AND_SQ_9.6.0_18000_YYB_D QQ/9.6.0.50000'));
   } finally {
     setDefaultAndroidIdentity(null);
   }

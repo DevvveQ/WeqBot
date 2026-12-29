@@ -308,15 +308,41 @@ test('Android 单源画像按 seed 确定性派生机型并分散分布，不含
 
   const models = new Set<string>();
   const manufacturers = new Set<string>();
+  const appIds = new Set<string>();
   for (let i = 10000; i < 10120; i++) {
     const profile = createAndroidIdentityProfile({ seed: String(i) });
     models.add(profile.model);
     manufacturers.add(profile.manufacturer);
+    appIds.add(profile.qqAppId);
     assert.doesNotMatch(profile.dalvikUa, /2109119BC|TKQ1\.221114\.001|Chrome\/150|HDBM_T/);
     assert.doesNotMatch(profile.webviewUa, /2109119BC|TKQ1\.221114\.001|Chrome\/150|HDBM_T/);
   }
   assert.ok(models.size >= 8, `120 个不同 seed 应覆盖多种机型，实际仅 ${models.size} 种`);
   assert.ok(manufacturers.size >= 4, `应覆盖多个厂商，实际仅 ${manufacturers.size} 个`);
+  assert.equal(appIds.size, 5, `不同品牌机型应分散到 5 个实测渠道 AppId，实际仅 ${appIds.size} 个`);
+});
+
+test('默认手 Q 9.3.75 画像按品牌对齐 39 槽实测渠道 AppId，显式 qqAppId 优先', () => {
+  const expected: Array<[string, string]> = [
+    ['Xiaomi', '537397781'],
+    ['vivo', '537397778'],
+    ['OPPO', '537397782'],
+    ['samsung', '537397777'],
+    ['OnePlus', DEFAULT_ANDROID_QQ_APP_ID],
+    ['TestOEM', DEFAULT_ANDROID_QQ_APP_ID],
+  ];
+  for (const [manufacturer, expectedAppId] of expected) {
+    const profile = createAndroidIdentityProfile({ manufacturer });
+    assert.equal(profile.qqAppId, expectedAppId, `${manufacturer} 应匹配实测渠道 AppId`);
+    assert.ok(profile.dalvikUa.includes(`AppId/${expectedAppId}`));
+    assert.ok(profile.webviewUa.includes(`AppId/${expectedAppId}`));
+  }
+
+  const explicit = createAndroidIdentityProfile({
+    manufacturer: 'Xiaomi',
+    qqAppId: '537415742',
+  });
+  assert.equal(explicit.qqAppId, '537415742');
 });
 
 test('同一 Android 画像下 Dalvik 与 WebView 共享机型、Build、正式版手 Q 与网络类型', () => {
@@ -324,7 +350,7 @@ test('同一 Android 画像下 Dalvik 与 WebView 共享机型、Build、正式�
   assert.equal(profile.qqVersion, DEFAULT_ANDROID_QQ_VERSION);
   assert.equal(profile.qqFullVersion, DEFAULT_ANDROID_QQ_FULL_VERSION);
   assert.equal(profile.qqQua, DEFAULT_ANDROID_QQ_QUA);
-  assert.equal(profile.qqAppId, DEFAULT_ANDROID_QQ_APP_ID);
+  assert.match(profile.qqAppId, /^53739777[678]|^53739778[12]$/);
   assert.equal(profile.chromeVersion, DEFAULT_ANDROID_CHROME_VERSION);
   assert.equal(profile.tbsVersion, DEFAULT_ANDROID_TBS_VERSION);
   assert.equal(profile.netType, DEFAULT_ANDROID_NET_TYPE);
@@ -337,7 +363,7 @@ test('同一 Android 画像下 Dalvik 与 WebView 共享机型、Build、正式�
     assert.ok(ua.includes(`V1_AND_SQ_${DEFAULT_ANDROID_QQ_QUA}`));
     assert.ok(ua.includes(`QQ/${DEFAULT_ANDROID_QQ_FULL_VERSION}`));
     assert.ok(ua.includes(`NetType/${DEFAULT_ANDROID_NET_TYPE}`));
-    assert.ok(ua.includes(`AppId/${DEFAULT_ANDROID_QQ_APP_ID}`));
+    assert.ok(ua.includes(`AppId/${profile.qqAppId}`));
     assert.ok(ua.includes(`Pixel/${profile.screenWidth}`));
   }
   assert.ok(
@@ -488,12 +514,16 @@ test('8 个手 Q Android CGI 模块全部收敛到单源 Android 画像且保留
   assert.ok(String(statusArg.sDeviceInfo).includes('m=V2309A&o=14&a=34'));
   assert.ok(String(statusArg.sDeviceInfo).includes('f=vivo'));
 
-  // yundong：Dalvik + 保留 9.5.5，机型/Build 来自单源画像
+  // yundong：Dalvik + 保留 9.5.5 正式版（44900 / 17600 / 537415742），机型/Build 来自单源画像
   assert.ok(
     calls[8]!.ua.startsWith('Dalvik/2.1.0 (Linux; U; Android 14; V2309A Build/UP1A.231005.007) '),
   );
-  assert.ok(calls[8]!.ua.includes('V1_AND_SQ_9.5.5_17558_YYB_D QQ/9.5.5.44795'));
-  assert.doesNotMatch(calls[8]!.ua, /HDBM_T|2109119BC|TKQ1\.221114\.001/);
+  assert.ok(calls[8]!.ua.includes('V1_AND_SQ_9.5.5_17600_YYB_D QQ/9.5.5.44900'));
+  assert.ok(calls[8]!.ua.includes('AppId/537415742'));
+  assert.doesNotMatch(
+    calls[8]!.ua,
+    /HDBM_T|2109119BC|TKQ1\.221114\.001|537415280|9\.5\.5\.44795|17558/,
+  );
 });
 
 test('8 个手 Q Android CGI 源文件不再残留 2109119BC、TKQ1.221114.001、Chrome/150 或 HDBM_T', () => {

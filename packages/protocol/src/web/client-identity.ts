@@ -352,10 +352,27 @@ export interface AndroidIdentityProfile {
 export const DEFAULT_ANDROID_QQ_VERSION = '9.3.75';
 export const DEFAULT_ANDROID_QQ_FULL_VERSION = '9.3.75.42350';
 export const DEFAULT_ANDROID_QQ_QUA = '9.3.75_16580_YYB_D';
+/** 手 Q Android 9.3.75.42350 官网（+0 槽）基准 AppId。 */
 export const DEFAULT_ANDROID_QQ_APP_ID = '537397776';
 export const DEFAULT_ANDROID_CHROME_VERSION = '121.0.6167.71';
 export const DEFAULT_ANDROID_TBS_VERSION = '047941';
 export const DEFAULT_ANDROID_NET_TYPE = 'WIFI';
+
+/**
+ * 手 Q Android 9.3.75.42350（基址 537397776）各厂商商店实测 AppId（39 槽映射）：
+ * `+1` 三星/应用宝（537397777）、`+2` vivo（537397778）、`+5` 小米（537397781）、`+6` OPPO（537397782）；
+ * 其余（含 OnePlus 及自定义厂商）回落官网 `+0`（537397776）。
+ */
+const DEFAULT_ANDROID_CHANNEL_APP_IDS: Readonly<Record<string, string>> = Object.freeze({
+  samsung: '537397777',
+  vivo: '537397778',
+  xiaomi: '537397781',
+  oppo: '537397782',
+});
+
+function resolveDefaultAndroidAppId(manufacturer: string): string {
+  return DEFAULT_ANDROID_CHANNEL_APP_IDS[manufacturer.toLowerCase()] ?? DEFAULT_ANDROID_QQ_APP_ID;
+}
 
 const DEFAULT_ANDROID_SEED = 'default';
 const ANDROID_MODEL_UNSAFE_RE = /[\r\n\0();]/;
@@ -601,7 +618,11 @@ export function createAndroidIdentityProfile(
     'qqFullVersion',
   );
   const qqQua = normalizeAndroidToken(options.qqQua, defaultQua, 'qqQua');
-  const qqAppId = normalizeAndroidToken(options.qqAppId, DEFAULT_ANDROID_QQ_APP_ID, 'qqAppId');
+  const defaultAppId =
+    qqVersion === DEFAULT_ANDROID_QQ_VERSION
+      ? resolveDefaultAndroidAppId(manufacturer)
+      : DEFAULT_ANDROID_QQ_APP_ID;
+  const qqAppId = normalizeAndroidToken(options.qqAppId, defaultAppId, 'qqAppId');
   const chromeVersion = normalizeChromeVersion(
     options.chromeVersion ?? DEFAULT_ANDROID_CHROME_VERSION,
   ).full;

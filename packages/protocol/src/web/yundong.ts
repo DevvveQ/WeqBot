@@ -17,11 +17,16 @@ const QUERY = 'scenes_from=sports_kuikly&scenes_version=1588';
 const PLATFORM_ID = 2;
 const AUTH_CODES = new Set([-3000, -10000]);
 
-/** QQ 运动保守维持手 Q 9.5.5 正式版（避免低版本被拒，使用正式渠道并消除硬编码机型）。 */
+/**
+ * QQ 运动保守维持手 Q 9.5.5 正式版（依据官网 `9.5.5.44900` APK `assets/qua.ini` / `appid.ini` 实测），
+ * 避免低版本被拒或混用灰度测试号（`537415280` / `9.5.5.44795` / `17558`）。
+ * 三星机型对齐已确认上架的应用宝/三星 `+1` 正式号（`537415743`），其余回落已确认上架的官网 `+0`（`537415742`）。
+ */
 const YUNDONG_MIN_QQ_VERSION = '9.5.5';
-const YUNDONG_QQ_QUA = '9.5.5_17558_YYB_D';
-const YUNDONG_QQ_FULL_VERSION = '9.5.5.44795';
-const YUNDONG_QQ_APP_ID = '537415280';
+const YUNDONG_QQ_QUA = '9.5.5_17600_YYB_D';
+const YUNDONG_QQ_FULL_VERSION = '9.5.5.44900';
+const YUNDONG_QQ_APP_ID_OFFICIAL = '537415742';
+const YUNDONG_QQ_APP_ID_SAMSUNG = '537415743';
 
 function compareSemver(a: string, b: string): number {
   const pa = a.split('.').map((n) => Number.parseInt(n, 10) || 0);
@@ -38,10 +43,14 @@ function yundongUserAgent(identity: AndroidIdentityProfile = getDefaultAndroidId
   if (compareSemver(identity.qqVersion, YUNDONG_MIN_QQ_VERSION) >= 0) {
     return identity.dalvikUa;
   }
+  const qqAppId =
+    identity.manufacturer.toLowerCase() === 'samsung'
+      ? YUNDONG_QQ_APP_ID_SAMSUNG
+      : YUNDONG_QQ_APP_ID_OFFICIAL;
   return identity.buildDalvikUa({
     qqQua: YUNDONG_QQ_QUA,
     qqFullVersion: YUNDONG_QQ_FULL_VERSION,
-    qqAppId: YUNDONG_QQ_APP_ID,
+    qqAppId,
   });
 }
 
