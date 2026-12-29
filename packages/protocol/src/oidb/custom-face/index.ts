@@ -16,6 +16,7 @@
 
 import { createHash } from 'node:crypto';
 import { decode, encode, message } from '../../protobuf';
+import { getDefaultClientIdentity } from '../../web/client-identity';
 import { invokeOidb, invokeTrpc, type OidbSpec, type TrpcSpec } from '../invoke';
 import { bytesToHex, toInt } from '../shared';
 import {
@@ -459,7 +460,7 @@ async function uploadFavEmojiFrame(
     headers: {
       Accept: '*/*',
       Connection: 'Keep-Alive',
-      'User-Agent': 'Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2)',
+      'User-Agent': getDefaultClientIdentity().userAgent,
       'Cache-Control': 'no-cache',
       Pragma: 'no-cache',
     },

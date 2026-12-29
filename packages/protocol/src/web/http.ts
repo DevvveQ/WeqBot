@@ -5,6 +5,7 @@
  * 单实现化的第一步）：只把 `OperationError` 基类换成自带的 `WebRequestError`，
  * 把空间翻页队列换成本包内的 `qzone-pagination`，其余逻辑逐字保留。
  */
+import { getDefaultClientIdentity } from './client-identity';
 import { isQzonePageRequest, waitForQzonePage } from './qzone-pagination';
 
 export type WebRequestErrorKind =
@@ -188,12 +189,16 @@ async function requestOnce(
   init.signal?.addEventListener('abort', cancel, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const target = targetLabel(url);
+  const hasExplicitUserAgent = Object.keys(init.headers ?? {}).some(
+    (key) => key.toLowerCase() === 'user-agent',
+  );
   try {
     const fetched = fetch(url, {
       method,
       redirect: init.redirect,
       headers: {
         Cookie: init.cookie,
+        ...(!hasExplicitUserAgent ? { 'User-Agent': getDefaultClientIdentity().userAgent } : {}),
         ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
         ...init.headers,
       },

@@ -12,6 +12,7 @@
  * ⚠️ 发表是主动写行为，Qzone 对高频发表风控 —— 调用方自行限流。
  */
 
+import { getDefaultClientIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { webRequestText } from './http';
 import { parseQzoneJson } from './qzone';
@@ -24,9 +25,10 @@ function qzoneCodeError(what: string, code: number, message?: string): Error {
   return AUTH_CODES.has(code) ? new WebAuthError(msg, code) : new Error(msg);
 }
 
-/** 网页调用用的浏览器 UA（qzone cgi 缺了会拒）。 */
-const WEB_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
+/** 网页调用用的浏览器 UA（qzone cgi 缺了会拒），统一走单源身份画像。 */
+function webUserAgent(): string {
+  return getDefaultClientIdentity().userAgent;
+}
 
 // ─────────────── 上传图片 — cgi_upload_image ───────────────
 // 图片以 base64 表单字段 POST 到 up.qzone.qq.com（不走 h5 代理 —— 上传 CGI 不在
@@ -134,7 +136,7 @@ export async function uploadQzoneImage(
     body,
     headers: {
       Referer: `https://user.qzone.qq.com/${cred.uin}/main`,
-      'User-Agent': WEB_UA,
+      'User-Agent': webUserAgent(),
     },
   });
 
@@ -247,7 +249,7 @@ export async function publishQzoneMsg(
     body: bodyParams.toString(),
     headers: {
       Referer: `https://user.qzone.qq.com/${cred.uin}`,
-      'User-Agent': WEB_UA,
+      'User-Agent': webUserAgent(),
     },
   });
   const data = parseQzoneJson<RawPublishResponse>(text);

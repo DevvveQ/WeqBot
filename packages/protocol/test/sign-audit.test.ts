@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { auditSignRules, MEASURED_COMMANDS } from '../src/sign-audit';
+import { resolveSign } from '../src/sign-policy';
 
 test('已实测的命令不再出现在对应平台的待测清单', () => {
   const measuredOnLinux = Object.entries(MEASURED_COMMANDS)
@@ -23,14 +24,42 @@ test('已实测的命令不再出现在对应平台的待测清单', () => {
   }
 });
 
-test('三端待测清单均已清空', () => {
-  for (const platform of ['win32', 'linux', 'darwin'] as const) {
+test('Windows / macOS 待测清单已清空，Linux 仅余 0x116d_1 显式标注待补测', () => {
+  for (const platform of ['win32', 'darwin'] as const) {
     assert.deepEqual(
       auditSignRules({ platform }),
       [],
       `${platform} 全部命令已实测，待测清单应为空`,
     );
   }
+  assert.deepEqual(
+    auditSignRules({ platform: 'linux' }),
+    [
+      {
+        command: 'OidbSvcTrpcTcp.0x116d_1',
+        rule: { sign: { linux: false, win32: false, darwin: true } },
+        needsSign: false,
+        evidence: 'inferred',
+        priority: 'inferred',
+      },
+    ],
+    'Linux 仅 0x116d_1 尚未实测，应显式保留为 inferred 待测项',
+  );
+});
+
+test('0x116d_1 按平台区分签名策略：Windows 不签、macOS 常规签名（mode=3）、Linux 默认不签', () => {
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'win32'), {
+    needSign: false,
+    mode: 3,
+  });
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'darwin'), {
+    needSign: true,
+    mode: 3,
+  });
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'linux'), {
+    needSign: false,
+    mode: 3,
+  });
 });
 
 test('2026-11-14 补测的 Windows / macOS 命令已移出待测清单', () => {

@@ -25,6 +25,7 @@ import { promises as fsp } from 'node:fs';
 import net from 'node:net';
 import { decode, encode } from '../protobuf';
 import { sendPacket, type TrpcNative } from '../transport';
+import { getDefaultClientIdentity } from '../web/client-identity';
 import {
   HTTP_CONN_REQ,
   HTTP_CONN_RESP,
@@ -424,11 +425,12 @@ async function httpPostFrame(
   host: string,
   path: string,
   body: Uint8Array,
+  userAgent: string,
 ): Promise<Uint8Array> {
   const header =
     `POST ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: keep-alive\r\n` +
     `Accept-Encoding: identity\r\n` +
-    'User-Agent: Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2)\r\n' +
+    `User-Agent: ${userAgent}\r\n` +
     `Content-Length: ${body.length}\r\n\r\n`;
   await socketWrite(socket, Buffer.from(header, 'ascii'));
   if (body.length > 0) await socketWrite(socket, body);
@@ -452,6 +454,8 @@ export interface HighwayUploadParams {
   appId?: number;
   /** 覆盖 `msgBaseHead.seq`（老图片通道是随机序号，NTV2 固定 0）。 */
   seq?: number;
+  /** 可选覆盖请求头 `User-Agent`；缺省取单源默认客户端身份画像。 */
+  userAgent?: string;
   /** 可选日志钩子（默认静默）。 */
   log?: (message: string) => void;
   beforeSend?: () => void;
@@ -475,6 +479,7 @@ function md5Of(bytes: Uint8Array): Uint8Array {
 
 export async function uploadHighwayHttp(params: HighwayUploadParams): Promise<void> {
   const { session, uin, commandId, source, fileMd5, extend, log, appId, seq } = params;
+  const userAgent = params.userAgent ?? getDefaultClientIdentity().userAgent;
   const path = `/cgi-bin/httpconn?htcmd=0x6FF0087&uin=${uin}`;
   const totalSize = source.size;
 
@@ -520,7 +525,7 @@ export async function uploadHighwayHttp(params: HighwayUploadParams): Promise<vo
             socket = await tcpConnect(session.host, session.port);
             log?.(`highway 连接 ${session.host}:${session.port}（cmdId=${commandId}）`);
           }
-          responseBody = await httpPostFrame(socket, session.host, path, frame);
+          responseBody = await httpPostFrame(socket, session.host, path, frame, userAgent);
         } catch (err) {
           dropSocket();
           transportAttempts += 1;

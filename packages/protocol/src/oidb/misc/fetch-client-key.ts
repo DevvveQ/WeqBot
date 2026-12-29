@@ -29,7 +29,12 @@ export interface ClientKeyInfo {
 export namespace FetchClientKey {
   export const command = 0x102a;
   export const subCommand = 1;
-  /** 抓包（/tmp/capture.log）：`0x102a_1` 带 tag 24，需要签名。 */
+  /**
+   * 2026-12-29 Windows（9.9.37-54395）/ macOS（7.0.6-55723）稳态实包交叉印证：
+   * `0x102a_1` 携带常规签名（28B），且 OIDB 外层 `tag 12 = 0`、SSO `reserved` 无 `tag 14`
+   * （与 `0x102a_0` 的 `uinForm = true` 不同，稳态下不得盲传 `uinForm = true`）。
+   */
+  export const uinForm = false;
   export const reqSchema = message([]);
   export const respSchema = CLIENT_KEY_RESP;
 

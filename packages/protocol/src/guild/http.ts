@@ -1,11 +1,10 @@
+import { getDefaultClientIdentity } from '../web/client-identity';
 import { computeBkn } from '../web/credential';
 import { WebRequestError, webRequestJson, webRequestText } from '../web/http';
 import { isRecord } from './records';
 
 export const GUILD_WEB_ORIGIN = 'https://pd.qq.com';
 const RPC_PREFIX = '/qunng/guild/gotrpc/auth/trpc.';
-const USER_AGENT =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
 /** 当前账号已经持有的 pd.qq.com 票据，可直接传入 WebCredential。 */
 export interface GuildWebCredential {
@@ -40,7 +39,7 @@ export function requestGuildHome(
   return webRequestText(`${GUILD_WEB_ORIGIN}/`, {
     cookie: guildCookie(credential),
     redirect: 'error',
-    headers: { Accept: 'text/html', 'User-Agent': USER_AGENT },
+    headers: { Accept: 'text/html', 'User-Agent': getDefaultClientIdentity().userAgent },
     ...(signal ? { signal } : {}),
   });
 }
@@ -138,7 +137,7 @@ export function requestGuildWebPost(
     headers: {
       Origin: GUILD_WEB_ORIGIN,
       Referer: GUILD_WEB_ORIGIN + (options.referer ?? '/'),
-      'User-Agent': USER_AGENT,
+      'User-Agent': getDefaultClientIdentity().userAgent,
       ...options.headers,
     },
     body: options.body,

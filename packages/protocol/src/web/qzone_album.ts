@@ -13,6 +13,7 @@
  * withRetry 换票重试）；真正的空相册/空媒体返回空数组。
  */
 
+import { getDefaultClientIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestText } from './http';
 import { parseQzoneCallback } from './qzone';
@@ -29,9 +30,10 @@ function qzoneCodeError(what: string, code: number, message?: string): Error {
   return AUTH_CODES.has(code) ? new WebAuthError(msg, code) : new Error(msg);
 }
 
-/** 网页调用用的浏览器 UA（个别 qzone cgi 缺了会拒）。 */
-const WEB_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
+/** 网页调用用的浏览器 UA（个别 qzone cgi 缺了会拒），统一走单源身份画像。 */
+function webUserAgent(): string {
+  return getDefaultClientIdentity().userAgent;
+}
 
 /** 个人相册（归一化形态）。 */
 export interface QzoneAlbum {
@@ -148,7 +150,7 @@ export async function getQzoneAlbumPage(
       cookie: cookieHeader(cred),
       signal,
       retry: WEB_READ_RETRY,
-      headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': WEB_UA },
+      headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': webUserAgent() },
     },
   );
   return parseQzoneAlbumPage(text, offset, pageSize);
@@ -208,7 +210,7 @@ export async function getQzoneAlbumList(
   const text = await webRequestText(url, {
     method: 'GET',
     cookie: cookieHeader(cred),
-    headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': WEB_UA },
+    headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': webUserAgent() },
     retry: WEB_READ_RETRY,
   });
   const ret = parseQzoneCallback<RawAlbumListRet>(text);
@@ -337,7 +339,7 @@ export async function getQzoneAlbumMedia(
   const text = await webRequestText(url, {
     method: 'GET',
     cookie: cookieHeader(cred),
-    headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': WEB_UA },
+    headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': webUserAgent() },
     retry: WEB_READ_RETRY,
   });
   const ret = parseQzoneCallback<RawPhotoListRet>(text);
@@ -433,7 +435,7 @@ export async function getQzoneAlbumDetail(
   const text = await webRequestText(url, {
     method: 'GET',
     cookie: cookieHeader(cred),
-    headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': WEB_UA },
+    headers: { Referer: `https://user.qzone.qq.com/${hostUin}`, 'User-Agent': webUserAgent() },
     retry: WEB_READ_RETRY,
     signal,
   });

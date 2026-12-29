@@ -9,6 +9,7 @@
  * WeQ 和 OneBot 共用表单请求与 {@link parseQzoneFormReply} 回执校验。
  */
 
+import { getDefaultClientIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { setTimeout as wait } from 'node:timers/promises';
 import { webRequestText } from './http';
@@ -419,8 +420,6 @@ export async function replyQzoneMsg(
 // ─────────────── 整条说说转发 — emotion_cgi_forward_v6 ───────────────
 
 const FORM_CGI = 'https://h5.qzone.qq.com/proxy/domain/taotao.qzone.qq.com/cgi-bin';
-const FORM_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
 
 function assertQzoneIdentity(hostUin: string, tid: string): void {
   if (!/^[1-9]\d{4,19}$/.test(hostUin) || !/^[A-Za-z0-9_-]{1,128}$/.test(tid)) {
@@ -454,7 +453,7 @@ async function postQzoneForm(
       ...params,
     }).toString(),
     headers: {
-      'User-Agent': FORM_UA,
+      'User-Agent': getDefaultClientIdentity().userAgent,
       Referer: `https://user.qzone.qq.com/${cred.uin}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },

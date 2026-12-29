@@ -5,6 +5,7 @@
 
 import { createHash } from 'node:crypto';
 import { decode, encode, message } from '../protobuf';
+import { getDefaultClientIdentity } from '../web/client-identity';
 import { FLASH_SLICE_SIZE, readFileRange } from './hash-file';
 
 const SLICEUPLOAD_URL = 'https://multimedia.qfile.qq.com/sliceupload';
@@ -98,7 +99,7 @@ export async function postSliceupload(bodyBytes: Uint8Array, label: string): Pro
     headers: {
       Accept: '*/*',
       Connection: 'Keep-Alive',
-      'User-Agent': 'Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2)',
+      'User-Agent': getDefaultClientIdentity().userAgent,
       Pragma: 'no-cache',
       'Cache-Control': 'no-cache',
       'Content-Length': String(bodyBytes.length),

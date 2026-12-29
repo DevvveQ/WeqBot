@@ -162,6 +162,8 @@ export const MEASURED_COMMANDS: Readonly<Record<string, ReadonlyArray<keyof Sign
   'OidbSvcTrpcTcp.0x10c8_2': ['linux', 'win32', 'darwin'],
   'OidbSvcTrpcTcp.0x113b_1': ['linux', 'win32', 'darwin'],
   'OidbSvcTrpcTcp.0x116c_1': ['linux', 'win32', 'darwin'],
+  // 2026-12-29 实测：Windows（9.9.37-54395）不签名，macOS（7.0.6-55723）常规签名（28B）；Linux 待补测。
+  'OidbSvcTrpcTcp.0x116d_1': ['win32', 'darwin'],
   'OidbSvcTrpcTcp.0x11c4_100': ['linux', 'win32', 'darwin'],
   'OidbSvcTrpcTcp.0x11c5_100': ['linux', 'win32', 'darwin'],
   'OidbSvcTrpcTcp.0x11e9_100': ['linux', 'win32', 'darwin'],

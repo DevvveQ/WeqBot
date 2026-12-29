@@ -14,6 +14,7 @@
 import { FetchClientKey } from '../oidb/misc/fetch-client-key';
 import { FetchPskeyOidb } from '../oidb/misc/fetch-pskey';
 import type { OidbNative } from '../transport';
+import { getDefaultClientIdentity, type ClientIdentityProfile } from './client-identity';
 import type { WebCredential, WebCredentialSource } from './credential';
 
 const QZONE_DOMAIN = 'qzone.qq.com';
@@ -30,6 +31,8 @@ export interface OidbWebCredentialOptions {
   uin: string;
   /** Tests may replace the global fetch implementation. */
   fetchImpl?: typeof fetch;
+  /** Optional single-source client identity profile for the ptlogin2 jump. */
+  identity?: ClientIdentityProfile;
 }
 
 function cookiePairs(setCookie: readonly string[]): Array<[string, string]> {
@@ -60,6 +63,7 @@ async function collectQzoneCookieJar(
   keyIndex: string,
   uin: string,
   fetchImpl: typeof fetch,
+  identity: ClientIdentityProfile,
 ): Promise<Map<string, string>> {
   const params = new URLSearchParams({
     ptlang: '1033',
@@ -76,11 +80,10 @@ async function collectQzoneCookieJar(
       method: 'GET',
       redirect: 'manual',
       headers: {
+        ...identity.headers('navigate'),
         ...(jar.size > 0
           ? { Cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') }
           : {}),
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36',
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -115,6 +118,7 @@ function qzoneCookieHeader(jar: Map<string, string>, uin: string, skey: string, 
 export function createOidbWebCredentials(options: OidbWebCredentialOptions): WebCredentialSource {
   const { native, sessionId, uin } = options;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const identity = options.identity ?? getDefaultClientIdentity();
   const pskeyByDomain = new Map<string, string>();
   const cookieJars = new Map<string, Map<string, string>>();
 
@@ -128,6 +132,7 @@ export function createOidbWebCredentials(options: OidbWebCredentialOptions): Web
         clientKey.keyIndex,
         uin,
         fetchImpl,
+        identity,
       );
       cookieJars.set(QZONE_DOMAIN, jar);
       return jar.get('skey') ?? '';

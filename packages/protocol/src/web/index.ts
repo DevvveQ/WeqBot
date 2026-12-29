@@ -14,6 +14,7 @@
  * `gift-mall-exec`（2026-11-16 从 WeQ `account/web/gift_mall.ts` 补入）。
  */
 
+export * from './client-identity';
 export * from './credential';
 export * from './credentials-oidb';
 export * from './http';

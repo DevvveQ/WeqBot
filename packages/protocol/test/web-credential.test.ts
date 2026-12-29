@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { encode } from '../src/protobuf';
 import { FetchClientKey } from '../src/oidb/misc/fetch-client-key';
 import { FetchPskeyOidb } from '../src/oidb/misc/fetch-pskey';
+import { createClientIdentityProfile } from '../src/web/client-identity';
 import { computeBkn, cookieHeader, withRetry, WebAuthError } from '../src/web/credential';
 import { createOidbWebCredentials } from '../src/web/credentials-oidb';
 
@@ -18,6 +19,9 @@ const SESSION = 7;
 interface Call {
   command: number;
   subCommand: number;
+  isUid: boolean;
+  needSign: boolean;
+  signMode: number;
 }
 
 function clientKeyBytes(): Uint8Array {
@@ -41,9 +45,17 @@ function fakeNative(
   let reads = 0;
   return {
     sendOidbPacket: async (...args: unknown[]) => {
-      const [sessionId, command, subCommand] = args as [number, number, number];
+      const [sessionId, command, subCommand, _body, isUid, needSign, signMode] = args as [
+        number,
+        number,
+        number,
+        Uint8Array,
+        boolean,
+        boolean,
+        number,
+      ];
       assert.equal(sessionId, SESSION);
-      calls.push({ command, subCommand });
+      calls.push({ command, subCommand, isUid, needSign, signMode });
       if (command === 0x102a && subCommand === 1) return clientKeyBytes();
       if (command === 0x102a && subCommand === 0) {
         if (!pskey) throw new Error('OIDB p_skey unavailable');
@@ -90,8 +102,10 @@ test('bkn 是 djb2 31 位；cookieHeader 优先用完整 jar', () => {
 test('provider start makes one global QZone jump and each domain p_skey comes from OIDB', async () => {
   const calls: Call[] = [];
   const urls: string[] = [];
-  const fetchImpl = (async (url: string) => {
+  const requestHeaders: Headers[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
     urls.push(url);
+    requestHeaders.push(new Headers(init?.headers));
     if (urls.length === 1) {
       return redirect('https://ssl.ptlogin2.qq.com/step2', [
         'skey=GLOBAL_SKEY; Path=/',
@@ -102,11 +116,18 @@ test('provider start makes one global QZone jump and each domain p_skey comes fr
     return landing(['RK=QZONE_RK; Domain=.qq.com; Path=/', 'ptcz=QZONE_PTCZ; Path=/']);
   }) as unknown as typeof fetch;
 
+  const identity = createClientIdentityProfile({
+    tier: 'qqEmbeddedBrowser',
+    platform: 'darwin',
+    arch: 'arm64',
+    qq: { version: '7.0.6', build: '55723', appId: 537410832 },
+  });
   const source = createOidbWebCredentials({
     native: fakeNative(calls, 'OIDB_PSK'),
     sessionId: SESSION,
     uin: '10001',
     fetchImpl,
+    identity,
   });
 
   const credential = await source.forDomain('qzone.qq.com');
@@ -117,6 +138,13 @@ test('provider start makes one global QZone jump and each domain p_skey comes fr
   assert.match(credential.cookie ?? '', /RK=QZONE_RK/);
   assert.match(credential.cookie ?? '', /p_skey=OIDB_PSK/);
   assert.doesNotMatch(credential.cookie ?? '', /JUMP_PSK/);
+
+  // 校验 ptlogin2 jump 使用单源 navigate 语义：合法完整 UA，不发 sec-ch-ua*。
+  assert.equal(requestHeaders[0]!.get('user-agent'), identity.userAgent);
+  assert.match(requestHeaders[0]!.get('user-agent') ?? '', /\(KHTML, like Gecko\)/);
+  assert.equal(requestHeaders[0]!.get('sec-ch-ua'), null);
+  assert.equal(requestHeaders[0]!.get('sec-ch-ua-platform'), null);
+  assert.equal(requestHeaders[0]!.get('sec-fetch-mode'), 'navigate');
 
   const jump = new URL(urls[0]!);
   assert.equal(jump.origin, 'https://ssl.ptlogin2.qq.com');
@@ -131,6 +159,14 @@ test('provider start makes one global QZone jump and each domain p_skey comes fr
     calls.map((call) => `${call.command}_${call.subCommand}`),
     ['4138_1', '4138_0'],
   );
+  // 0x102a_1 稳态 OIDB 外层 tag 12 = 0（isUid=false），0x102a_0 为 1（isUid=true），两者均签名。
+  assert.equal(FetchClientKey.uinForm, false);
+  assert.equal(calls[0]!.isUid, false);
+  assert.equal(calls[0]!.needSign, true);
+  assert.equal(calls[0]!.signMode, 3);
+  assert.equal(calls[1]!.isUid, true);
+  assert.equal(calls[1]!.needSign, true);
+  assert.equal(calls[1]!.signMode, 3);
 
   const vip = await source.forDomain('vip.qq.com');
   assert.equal(vip.pskey, 'VIP_2');
