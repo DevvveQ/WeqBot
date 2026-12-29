@@ -9,6 +9,7 @@ export { encodeQrImage, isAwaitingPhoneConfirmation, parseLoginProgress } from '
 // wire 只保留「怎么发字节」的契约（`NativePort`）与会话身份（`SessionId`）。
 export type {
   DeviceProfile,
+  HostCapabilities,
   LoginProgressEvent,
   NativeBuildInfo,
   NativePort,

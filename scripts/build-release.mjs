@@ -1,41 +1,27 @@
 #!/usr/bin/env node
 /**
- * 组装发布包：5 个平台 × 2 个变体。
+ * 组装发布包：5 个平台 × 2 个变体，每个平台在各自 runner 上构建固定宿主。
  *
  * 变体：
- *   - `with-node`  压缩包里带一份官方 Node 运行时，解压即用；
- *   - `self-node`  只带代码 / 前端 / 原生组件，用本机 Node（>= 22.12.0）。
+ *   - `with-node`  压缩包里带一份官方 Node 运行时（保留原分发包形态）；
+ *   - `self-node`  只带固定宿主 / 代码 / 前端 / 原生组件。
  *
- * 每个包的内容（解压后是一个 `weqbot/` 目录）：
- *
- *   weqbot/
- *     packages/node/src/cli.mjs     esbuild 打出来的单文件 CLI
- *     webui/dist/                   Vite 构建出来的控制台静态资源
- *     native/<platform>/<arch>/nt_helper.node
- *     config.example.json
- *     weqbot (sh) / weqbot.cmd      启动器（优先用同目录自带的 node）
- *     node / node.exe              仅 with-node 变体
- *     README.txt
- *
- * 目录布局不是随手定的，**要同时满足两处默认路径**（代码里没有 CLI 参数可改）：
- *   - `loader.ts` 的 `defaultNativeDir()`：`<cli.mjs 所在目录>/../../../native/<p>/<a>`，
- *     所以 cli.mjs 放在 `packages/node/src/` 下；
- *   - `webui/index.ts` 的 `defaultStaticDir()`：`<cli.mjs 所在目录>/../../../webui/dist`，
- *     所以静态资源放在 `webui/dist/`（不是 `packages/webui/dist/`）。
+ * 固定入口：`weq-bot`（Windows `weq-bot.exe`）配同目录 `weq-bot.sig`；
+ * 所有外部文件由宿主内嵌清单逐字校验，原生组件另经 release manifest 与密封验证。
+ * 构建脚本不接触私钥；正式签名由独立的 `scripts/sign-host.mjs` 在受控发布步骤执行。
  *
  * 用法：
- *   node scripts/build-release.mjs                          # 全部 10 个包，版本取根 package.json
- *   node scripts/build-release.mjs --version 0.1.0          # 指定版本
- *   node scripts/build-release.mjs --variant self-node      # 只出「自备 node」的 5 个
- *   node scripts/build-release.mjs --platform linux-x64     # 只出某个平台（可逗号分隔）
- *   node scripts/build-release.mjs --out dist/release       # 产物目录（默认）
+ *   node scripts/build-host.mjs --out .release/host/weqbot --version 0.1.3
+ *   WEQ_RELEASE_SIGNING_KEY=... node scripts/sign-host.mjs .release/host/weqbot bot
+ *   node scripts/build-release.mjs --host-dir .release/host/weqbot --platform linux-x64
+ *   node scripts/build-release.mjs --variant self-node --platform linux-x64
+ *
+ * 未指定 `--host-dir` 时会先构建未签名的宿主；若目录中仍缺 `weq-bot.sig` 则报错，
+ * 提示先单独执行签名步骤（不会自动读取私钥）。
  *
  * 环境变量：
  *   WEQBOT_VERSION        等价于 --version
  *   WEQBOT_NODE_VERSION   自带 / 用于打包的 Node 版本，默认 22.23.5
- *
- * 依赖的外部工具：`tar`、`zip`（Windows 包用 zip 格式）、`unzip`（解压 Windows Node）。
- * 前置条件：`pnpm build:webui` 的产物、`pnpm native:fetch --all` 的原生产物。
  */
 
 import { execFileSync } from 'node:child_process';
@@ -44,11 +30,11 @@ import { existsSync } from 'node:fs';
 import { chmod, copyFile, cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { buildBotHost } from './build-host.mjs';
+import { verifyHost } from './host-proof.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 与 `scripts/fetch-native.mjs` 的 PLATFORMS 一一对应；`nodeDist` 是 nodejs.org 的发布后缀。 */
 const PLATFORMS = {
   'win32-x64': { nodeDist: 'win-x64', archive: 'zip' },
   'linux-x64': { nodeDist: 'linux-x64', archive: 'tar.gz' },
@@ -62,10 +48,8 @@ const VARIANTS = {
   'self-node': { withNode: false, suffix: '' },
 };
 
-/** 自带运行时 / 打包用的 Node 版本。和 CI 用的是同一版，发布包才算真跑过。 */
 const DEFAULT_NODE_VERSION = '22.23.5';
-
-// ─────────────────────────── 参数 ───────────────────────────
+const hostTag = `${process.platform}-${process.arch}`;
 
 const argv = process.argv.slice(2);
 const has = (flag) => argv.includes(flag);
@@ -96,10 +80,15 @@ function selectPlatforms() {
         .split(',')
         .map((name) => name.trim())
         .filter(Boolean)
-    : Object.keys(PLATFORMS);
+    : [hostTag];
   for (const name of wanted) {
     if (!PLATFORMS[name]) {
       throw new Error(`不认识的平台 ${name}；可用：${Object.keys(PLATFORMS).join(' / ')}`);
+    }
+    if (name !== hostTag) {
+      throw new Error(
+        `固定 Bot 宿主必须在目标平台构建：当前 ${hostTag}，请求 ${name}；请在对应平台 runner 上执行`,
+      );
     }
   }
   return wanted;
@@ -124,16 +113,8 @@ function selectVariants() {
 const outDir = resolve(root, opt('--out') ?? join('dist', 'release'));
 const workDir = resolve(root, '.release');
 const cacheDir = join(workDir, 'cache');
-const bundleFile = join(workDir, 'bundle', 'packages', 'node', 'src', 'cli.mjs');
-/**
- * 宿主（WeQ）用的 daemon 入口：只有 kernel + 控制通道，不带 WebUI。
- *
- * 放在同一个 `packages/node/src/` 下，是因为宿主的 `extraResources` 只需要拷
- * 这一个文件；它自己按相对路径找 native（`WEQBOT_NATIVE_DIR` 优先）。
- */
-const daemonBundleFile = join(workDir, 'bundle', 'packages', 'node', 'src', 'daemon.mjs');
+const defaultHostDir = join(workDir, 'host', 'weqbot');
 
-/** 版本：`--version` > `WEQBOT_VERSION` > 根 package.json；去掉开头的 `v`。 */
 async function resolveVersion() {
   const raw =
     opt('--version') ??
@@ -141,8 +122,6 @@ async function resolveVersion() {
     JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version;
   return String(raw).replace(/^v/, '');
 }
-
-// ─────────────────────────── 小工具 ───────────────────────────
 
 const log = (message) => process.stdout.write(`[release] ${message}\n`);
 
@@ -164,7 +143,6 @@ async function sha256File(file) {
   return hash.digest('hex');
 }
 
-/** 从 nodejs.org 取一份官方运行时；已有缓存就不再下载（发版机器 / CI 复用）。 */
 async function fetchNodeDist(platform) {
   const spec = PLATFORMS[platform];
   const asset = `node-v${nodeVersion}-${spec.nodeDist}.${spec.archive}`;
@@ -188,23 +166,21 @@ async function fetchNodeDist(platform) {
   return join(existsSync(join(extracted, binary)) ? extracted : join(extracted, 'bin'), binary);
 }
 
-const LAUNCHER_SH = `#!/bin/sh
-# WeqBot 启动器：优先用同目录里自带的 node，没有 / 不可执行时用 PATH 里的 node。
-set -e
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-if [ -x "$DIR/node" ]; then NODE="$DIR/node"; else NODE=node; fi
-exec "$NODE" "$DIR/packages/node/src/cli.mjs" "$@"
-`;
-
-const LAUNCHER_CMD = `@echo off
+function launcherText(platform) {
+  if (platform.startsWith('win32')) {
+    return `@echo off
 setlocal
 set "DIR=%~dp0"
-if exist "%DIR%node.exe" (
-  "%DIR%node.exe" "%DIR%packages\\node\\src\\cli.mjs" %*
-) else (
-  node "%DIR%packages\\node\\src\\cli.mjs" %*
-)
+"%DIR%weq-bot.exe" %*
 `;
+  }
+  return `#!/bin/sh
+# WeqBot 固定入口启动器：只执行同目录已签名宿主，不接受外部脚本路径。
+set -e
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$DIR/weq-bot" "$@"
+`;
+}
 
 function readmeText(version, platform, variant) {
   const withNode = VARIANTS[variant].withNode;
@@ -212,8 +188,9 @@ function readmeText(version, platform, variant) {
     `WeqBot ${version} — ${platform}`,
     '',
     withNode
-      ? `自带 Node ${nodeVersion}，解压后直接运行，不需要另装 Node。`
-      : '需要本机已装 Node.js >= 22.12.0。',
+      ? `固定入口 weq-bot 内置运行时；本包仍附带 Node ${nodeVersion} 兼容原 with-node 分发形态。`
+      : '固定入口 weq-bot 单独运行，不依赖系统 Node.js（原 self-node 分发形态保留）。',
+    '正式入口只执行固定的 CLI / WebUI / daemon，并校验 weq-bot.sig、组件清单与原生组件证明。',
     '',
     '运行：',
     platform.startsWith('win32') ? '  weqbot.cmd --help' : '  ./weqbot --help',
@@ -225,95 +202,30 @@ function readmeText(version, platform, variant) {
       : '  ./weqbot --account <uin>        直接上线某个账号',
     '',
     '这个目录里有什么：',
+    `  ${platform.startsWith('win32') ? 'weq-bot.exe' : 'weq-bot'}  固定宿主入口（配 weq-bot.sig）`,
     '  packages/node/src/cli.mjs   CLI（单文件，已打包）',
     '  packages/node/src/daemon.mjs 宿主用的 daemon 入口（无 WebUI）',
     '  webui/dist/                 控制台静态资源',
     `  native/${platform.replace('-', '/')}/nt_helper.node   原生组件`,
+    '  native/.installed.json       签名发布清单安装记录',
+    '  native/pinned.json           平台摘要版本锚',
     '  config.example.json         配置样例（字段说明见文档）',
     '',
-    '原生组件目录可以用 --native-dir 或 WEQBOT_NATIVE_DIR 改到别处。',
+    '请保持这些文件完整；固定入口会拒绝被替换或缺失的组件。',
     '文档：https://devvveq.github.io/WeqBotDocs/',
     '',
   ].join('\n');
 }
 
-// ─────────────────────────── 打包 ───────────────────────────
-
-/** esbuild 公共选项：两个入口只差 entryPoints / outfile。 */
-function bundleOptions(version) {
-  return {
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node22',
-    legalComments: 'none',
-    logLevel: 'warning',
-    // `get_version_info` 的 app_version 在发布包里固定成 tag 版本；
-    // 开发 / 测试不走打包，回退到源码里的 0.0.0 占位。
-    define: { 'process.env.WEQBOT_VERSION': JSON.stringify(version) },
-    // 依赖里还有 CJS（ws）：ESM 输出里没有 `require`，用 createRequire 补上，
-    // 否则 CJS 模块内部的 `require('events')` 会在启动时就抛错。
-    banner: {
-      js: "import { createRequire as __weqbotCreateRequire } from 'node:module'; const require = __weqbotCreateRequire(import.meta.url);",
-    },
-  };
-}
-
-/** 把 CLI 打成单文件 ESM。 */
-async function bundleCli(version) {
-  await mkdir(dirname(bundleFile), { recursive: true });
-  await build({
-    ...bundleOptions(version),
-    entryPoints: [join(root, 'packages', 'node', 'src', 'cli.ts')],
-    outfile: bundleFile,
-  });
-  const { size } = await stat(bundleFile);
-  log(`CLI 已打包：${(size / 1024 / 1024).toFixed(1)} MB → ${bundleFile.slice(root.length + 1)}`);
-}
-
-/** 把宿主的 daemon 入口打成单文件 ESM（不带 WebUI）。 */
-async function bundleDaemon(version) {
-  await mkdir(dirname(daemonBundleFile), { recursive: true });
-  await build({
-    ...bundleOptions(version),
-    entryPoints: [join(root, 'packages', 'node', 'src', 'daemon-entry.ts')],
-    outfile: daemonBundleFile,
-  });
-  const { size } = await stat(daemonBundleFile);
-  log(
-    `daemon 已打包：${(size / 1024 / 1024).toFixed(1)} MB → ${daemonBundleFile.slice(root.length + 1)}`,
-  );
-}
-
-/** 组装 `weqbot/` 目录（暂存区）。 */
-async function assemble(version, platform, variant) {
+async function assemble(version, platform, variant, hostDir) {
   const name = `weqbot-${version}-${platform}${VARIANTS[variant].suffix}`;
   const stage = join(workDir, 'stage', name);
   const app = join(stage, 'weqbot');
   await rm(stage, { recursive: true, force: true });
-
-  // 布局见文件头注释：cli.mjs 必须在 packages/node/src 下，静态资源在 webui/dist 下。
-  await mkdir(join(app, 'packages', 'node', 'src'), { recursive: true });
-  await copyFile(bundleFile, join(app, 'packages', 'node', 'src', 'cli.mjs'));
-  // 宿主（WeQ）只拿这一个文件：kernel + 控制通道，不带 WebUI 与静态资源。
-  await copyFile(daemonBundleFile, join(app, 'packages', 'node', 'src', 'daemon.mjs'));
-  await cp(join(root, 'packages', 'webui', 'dist'), join(app, 'webui', 'dist'), {
-    recursive: true,
-  });
-
-  const [osName, arch] = platform.split('-');
-  await mkdir(join(app, 'native', osName, arch), { recursive: true });
-  await copyFile(
-    join(root, 'native', osName, arch, 'nt_helper.node'),
-    join(app, 'native', osName, arch, 'nt_helper.node'),
-  );
-  await copyFile(
-    join(root, 'packages', 'node', 'config.example.json'),
-    join(app, 'config.example.json'),
-  );
-
+  await mkdir(stage, { recursive: true });
+  await cp(hostDir, app, { recursive: true });
   const launcher = join(app, platform.startsWith('win32') ? 'weqbot.cmd' : 'weqbot');
-  await writeFile(launcher, platform.startsWith('win32') ? LAUNCHER_CMD : LAUNCHER_SH);
+  await writeFile(launcher, launcherText(platform));
   if (!platform.startsWith('win32')) await chmod(launcher, 0o755);
 
   if (VARIANTS[variant].withNode) {
@@ -342,12 +254,39 @@ async function assemble(version, platform, variant) {
   return archiveName;
 }
 
-// ─────────────────────────── 主流程 ───────────────────────────
+export async function buildRelease({
+  version,
+  platform = hostTag,
+  variants = Object.keys(VARIANTS),
+  hostDir,
+} = {}) {
+  if (platform !== hostTag) {
+    throw new Error(`固定 Bot 宿主必须在目标平台构建：当前 ${hostTag}，请求 ${platform}`);
+  }
+  const prepared = hostDir ? resolve(hostDir) : resolve(defaultHostDir);
+  if (!hostDir) {
+    await buildBotHost({ stageDir: prepared, version });
+  }
+  const proof = join(prepared, 'weq-bot.sig');
+  if (!existsSync(proof)) {
+    throw new Error(
+      `宿主尚未签名：缺少 ${proof}；请由独立受控步骤运行 scripts/sign-host.mjs，再以 --host-dir 传入`,
+    );
+  }
+  verifyHost(prepared, 'bot');
+  const produced = [];
+  for (const variant of variants) {
+    if (!VARIANTS[variant]) throw new Error(`不认识的变体 ${variant}`);
+    produced.push(await assemble(version, platform, variant, prepared));
+  }
+  return produced;
+}
 
 async function main() {
   const version = await resolveVersion();
   const platforms = selectPlatforms();
   const variants = selectVariants();
+  const hostDir = opt('--host-dir');
 
   if (!existsSync(join(root, 'packages', 'webui', 'dist', 'index.html'))) {
     throw new Error('缺 packages/webui/dist —— 先跑 `pnpm build:webui`');
@@ -358,7 +297,6 @@ async function main() {
   if (missingNative.length > 0) {
     throw new Error(`缺原生组件：${missingNative.join(', ')} —— 先跑 \`pnpm native:fetch --all\``);
   }
-
   requireTool('tar');
   if (platforms.some((platform) => PLATFORMS[platform].archive === 'zip')) {
     requireTool('zip', 'Windows 包用 zip 格式；Linux 上 `apt-get install zip`');
@@ -368,26 +306,24 @@ async function main() {
   }
 
   log(`版本 ${version}；平台 ${platforms.join(' / ')}；变体 ${variants.join(' / ')}`);
-  log(`Node ${nodeVersion}（with-node 变体自带）`);
-  await bundleCli(version);
-  await bundleDaemon(version);
-
+  log(`Node ${nodeVersion}（with-node 变体兼容保留）`);
   const produced = [];
   for (const platform of platforms) {
-    for (const variant of variants) produced.push(await assemble(version, platform, variant));
+    produced.push(
+      ...(await buildRelease({ version, platform, variants, ...(hostDir ? { hostDir } : {}) })),
+    );
   }
-
-  // 校验清单一并发布：下载后先 `sha256sum -c SHA256SUMS.txt` 再解压。
   const lines = [];
   for (const name of produced) lines.push(`${await sha256File(join(outDir, name))}  ${name}`);
   await writeFile(join(outDir, 'SHA256SUMS.txt'), `${lines.join('\n')}\n`);
-
   log(`完成：${produced.length} 个包 → ${outDir.slice(root.length + 1)}`);
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(`✘ ${error instanceof Error ? error.message : error}`);
-  process.exitCode = 1;
+if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(`✘ ${error instanceof Error ? error.message : error}`);
+    process.exitCode = 1;
+  }
 }

@@ -1,152 +1,82 @@
 name: Release
 
-# 打 tag 即发版：git tag v0.1.0 && git push origin v0.1.0
-# 也可以在 Actions 页面手动跑，给一个已存在的 tag。
+# 固定的 weq-bot[.exe] 宿主必须在目标平台 runner 上构建（Node SEA 不能跨平台生成）。
+# 本工作流只构建并上传未签候选；正式签名由已有受控发布环境（WeQ 仓 release.yml 的
+# WEQ_RELEASE_SIGNING_KEY 签名步骤）对审核过的固定成品执行，本仓不读取/假设 WeQ 私钥，
+# 也不在 build/test 中接触生产私钥。候选未签章不得发布。
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "要发布的 tag（形如 v0.1.0，必须已存在）"
+        description: "要构建候选的 tag（形如 v0.1.0，必须已存在）"
         required: true
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: weqbot-release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: 五平台 × 两变体
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    env:
-      # 与 scripts/build-release.mjs 的默认值一致；改这里就同时改了自带运行时和 CI 的 Node。
-      WEQBOT_NODE_VERSION: 22.23.5
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
-          # `docs/` 是 submodule，且在 pnpm-workspace.yaml 里占一个槽位：
-          # 不拉子模块时 pnpm-lock.yaml 的 `importers["docs"]` 找不到 package.json，
-          # `pnpm install --frozen-lockfile` 会直接报 ERR_PNPM_OUTDATED_LOCKFILE。
           submodules: recursive
-
-      # 先校验 tag，再装依赖 / 构建：拼错的 tag 几秒内失败，而不是跑完 40 分钟。
-      - name: 解析版本
-        id: version
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: |
-          if ! printf '%s' "$INPUT_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
-            echo "::error::tag 不是 vX.Y.Z 形式（可带 -prerelease / +build）：$INPUT_TAG"
-            exit 1
-          fi
-          version="${INPUT_TAG#v}"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.WEQBOT_NODE_VERSION }}
+          node-version: 22.23.5
           cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build:webui
 
-      - name: 安装依赖
-        run: pnpm install --frozen-lockfile
-
-      # Biome lint 与 CI 用同一条命令：告警不放过，发版前先拦。
-      - name: pnpm lint
-        run: pnpm lint
-
-      # 发版前跑一遍门禁：护栏 / 类型 / 文档快照 / 测试，红了就不发。
-      - name: pnpm verify
-        run: pnpm verify
-
-      - name: 构建 WebUI
-        run: pnpm build:webui
-
-      # 按 native/pinned.json 锚定的 tag 取五个平台的 nt_helper.node。
-      - name: 取原生组件
-        run: pnpm native:fetch --all
-
-      - name: 准备打包工具
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq zip unzip
-
-      - name: 打包（5 平台 × 2 变体）
-        run: node scripts/build-release.mjs --version "${{ steps.version.outputs.version }}" --out dist/release
-
-      - name: 写发布说明
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
+  build-host:
+    name: Build host ${{ matrix.target }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win32-x64, runner: windows-latest, arch: x64 }
+          - { target: linux-x64, runner: ubuntu-latest, arch: x64 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, arch: arm64 }
+          - { target: darwin-x64, runner: macos-15-intel, arch: x64 }
+          - { target: darwin-arm64, runner: macos-15, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          submodules: recursive
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+          architecture: ${{ matrix.arch }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:webui
+      - name: Fetch pinned native for target
+        shell: bash
+        run: pnpm native:fetch --platform ${{ matrix.target }}
+      - name: Build unsigned fixed host candidate
+        shell: bash
         run: |
-          cat > "$RUNNER_TEMP/notes.md" <<EOF
-          WeqBot ${VERSION} 的预编译包，五个平台各有两种形态：
-
-          | 形态 | 资产后缀 | 需要本机 Node |
-          | --- | --- | --- |
-          | 自带运行时 | `-with-node` | 不需要（包内自带 Node ${WEQBOT_NODE_VERSION}） |
-          | 自带 Node | 无后缀 | 需要 Node.js ≥ 22.12.0 |
-
-          平台：`win32-x64`、`linux-x64`、`linux-arm64`、`darwin-x64`、`darwin-arm64`。
-          每个包都带该平台的原生组件与 WebUI 静态资源，解压后：
-
-          \`\`\`bash
-          ./weqbot --help          # Windows: weqbot.cmd --help
-          ./weqbot                 # 起控制台，浏览器里选账号登录
-          ./weqbot --account <uin> # 直接上线某个账号
-          \`\`\`
-
-          解压前先校验：\`sha256sum -c SHA256SUMS.txt\`（Windows 用 \`certutil\` 或 \`Get-FileHash\` 对照）。
-          原生组件目录可用 \`--native-dir\` / \`WEQBOT_NATIVE_DIR\` 改到别处。
-          EOF
-
-          # 在固定说明后追加 GitHub 自动生成的 commit / PR 列表。
-          # 首个 tag 或 API 暂时不可用时留空，不影响发版。
-          changes=$(gh api "repos/${REPO}/releases/generate-notes" \
-            -f tag_name="$TAG" --jq '.body' 2>/dev/null || true)
-          if [ -n "$changes" ]; then
-            printf '\n### 变更\n\n%s\n' "$changes" >> "$RUNNER_TEMP/notes.md"
-          fi
-
-          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 发布到 GitHub Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          prerelease=""
-          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            # 重跑同一次 release：正文 / 标题 / 预发布标记也一起刷新，再覆盖资产。
-            gh release edit "$TAG" \
-              --title "WeqBot $TAG" \
-              --notes-file "$RUNNER_TEMP/notes.md" \
-              $prerelease
-            gh release upload "$TAG" dist/release/* --clobber
-          else
-            gh release create "$TAG" dist/release/* \
-              --verify-tag \
-              --title "WeqBot $TAG" \
-              --notes-file "$RUNNER_TEMP/notes.md" \
-              $prerelease
-          fi
-
-      - name: 汇总资产
-        run: |
-          {
-            echo "### 已发布资产"
-            echo '```'
-            ls -lh dist/release | tail -n +2 | awk '{print $5"\t"$9}'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          VERSION="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          node scripts/build-host.mjs --out .release/host/weqbot --version "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weqbot-host-${{ matrix.target }}
+          path: .release/host/weqbot
+          if-no-files-found: error

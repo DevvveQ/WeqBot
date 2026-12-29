@@ -15,6 +15,7 @@
     "dev:cli": "tsx packages/node/src/cli.ts",
     "dev:webui": "pnpm --filter @weqbot/webui dev",
     "build:webui": "pnpm --filter @weqbot/webui build",
+    "build:host": "node scripts/build-host.mjs",
     "lint": "biome lint --error-on-warnings .",
     "lint:fix": "biome lint --write .",
     "format": "biome format --write .",

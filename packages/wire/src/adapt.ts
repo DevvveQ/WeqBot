@@ -13,6 +13,7 @@
 import { createLogger, renderHex, type Logger } from '@weqbot/common';
 import type {
   DeviceProfile,
+  HostCapabilities,
   NativeBuildInfo,
   NativePort,
   OpenedSession,
@@ -162,6 +163,21 @@ export interface RawNativeBinding {
   /** native 初始化状态：0 成功、-1 过期、-200 损坏、-201 被篡改。 */
   getInitStatus?(): number;
   getBuildInfo?(): NativeBuildInfo;
+  /** 宿主进程握手与角色能力（E 的 API v1）。 */
+  beginHostAuth?(compressedP256Pubkey: Buffer): Buffer | null;
+  authenticateHost?(nonce: Buffer, signature: Buffer): boolean;
+  getHostCapabilities?(): HostCapabilities;
+  checkSigner?(
+    wrapperPath: string,
+    repeat?: number | null,
+  ): {
+    succeeded?: number;
+    failures?: number;
+    signCoreRva?: number | null;
+    pathUsed?: string | null;
+    sampleSign?: string | null;
+    signLengths?: number[];
+  };
 
   /** FTF → TTF 字体转换（进程层能力）。 */
   convertFontAsync?(

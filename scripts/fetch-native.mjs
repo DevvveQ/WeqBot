@@ -54,6 +54,7 @@ import { pipeline } from 'node:stream/promises';
 import { connect as tlsConnect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { installNativeFiles } from './native-install.mjs';
+import { verifyManifestSig } from './verify-release-manifest.mjs';
 import { isStale, manifestValidity, validityText } from './native-validity.mjs';
 import { RETRYABLE_HTTP_STATUS, RetryableHttpError, withRetry } from './retry.mjs';
 
@@ -477,11 +478,29 @@ async function downloadOnce(url, dest, { label, size } = {}) {
  *   }
  * WeqBot 只读 `platforms`；`dress` / `authorization` 字段存在也不处理。
  */
+function verifiedManifest(raw, signature, version) {
+  if (!verifyManifestSig(raw, signature)) throw new Error('manifest.json.sig 签名校验失败');
+  const manifest = JSON.parse(raw.toString('utf8'));
+  if (version !== 'latest' && manifest.tag !== version)
+    throw new Error('签名清单的 tag 与请求不符');
+  return { manifest, proof: { manifest: raw.toString('base64'), signature } };
+}
+
 async function loadManifest(version) {
+  const requireSig = process.env.NT_HELPER_REQUIRE_MANIFEST_SIG !== '0';
   if (fromDir) {
     const file = join(fromDir, 'manifest.json');
     if (!existsSync(file)) throw new Error(`--from-dir 里没有 manifest.json：${file}`);
-    return { manifest: JSON.parse(await readFile(file, 'utf8')), localDir: fromDir };
+    const raw = await readFile(file);
+    const sigFile = `${file}.sig`;
+    if (existsSync(sigFile)) {
+      return {
+        ...verifiedManifest(raw, await readFile(sigFile, 'utf8'), version),
+        localDir: fromDir,
+      };
+    }
+    if (requireSig) throw new Error(`缺少必需的清单签名文件：${sigFile}`);
+    return { manifest: JSON.parse(raw.toString('utf8')), localDir: fromDir };
   }
   const url = manifestUrl(version);
   const res = await httpGetWithRetry(url, { label: `manifest（${version}）` });
@@ -494,7 +513,19 @@ async function loadManifest(version) {
           : `这个 tag 是${PIN} 里锚定的那个：发布仓里没有它？把锚点改成实际存在的 tag（或用 --latest）。`),
     );
   }
-  return { manifest: JSON.parse(await readBody(res)), localDir: undefined };
+  const raw = await readBody(res);
+  const signature = await httpGetWithRetry(`${url}.sig`, { label: 'manifest.json.sig' });
+  if (signature.statusCode === 200) {
+    return verifiedManifest(raw, (await readBody(signature)).toString('utf8'), version);
+  }
+  signature.resume();
+  if (requireSig) {
+    throw new Error(`无法验证远程清单，签名文件 HTTP ${signature.statusCode}`);
+  }
+  const manifest = JSON.parse(raw.toString('utf8'));
+  if (version !== 'latest' && manifest.tag !== version)
+    throw new Error('签名清单的 tag 与请求不符');
+  return { manifest, localDir: undefined };
 }
 
 function manifestUrl(version) {
@@ -525,14 +556,27 @@ async function fetchLatestTag() {
  * `getBuildInfo()`（读不到时回落到 manifest 的 `expiresAt`）。这两个字段只是诊断信息，
  * WeqBot 的加载器不会据此拦截（时效最终会整体取消）。
  */
-async function writePinFile(manifest, previous, binaryInfo) {
+async function writePinFile(manifest, previous, binaryInfo, proof) {
   const validity = manifestValidity(manifest, binaryInfo);
   const dest = join(root, PIN);
+  const platformHashes = {};
+  for (const [plat, meta] of Object.entries(manifest.platforms ?? {})) {
+    if (typeof meta?.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(meta.sha256))
+      platformHashes[plat] = { sha256: meta.sha256 };
+  }
   const pin = {
+    ...(proof?.manifest
+      ? {
+          manifestSha256: createHash('sha256')
+            .update(Buffer.from(proof.manifest, 'base64'))
+            .digest('hex'),
+        }
+      : {}),
     tag: manifest.tag,
     ...(manifest.commit ? { commit: manifest.commit } : {}),
     ...(validity.buildAt ? { builtAt: validity.buildAt } : {}),
     ...(validity.expireAt ? { expiresAt: validity.expireAt } : {}),
+    ...(Object.keys(platformHashes).length > 0 ? { platforms: platformHashes } : {}),
     pinnedAt: new Date().toISOString().slice(0, 10),
     note:
       typeof previous?.note === 'string' && previous.note.length > 0
@@ -564,7 +608,7 @@ function planFiles(manifest, platforms) {
 
 // ─────────────────────────── 安装 ───────────────────────────
 
-async function install(manifest, files, localDir) {
+async function install(manifest, files, localDir, proof) {
   const staging = await mkdtemp(join(tmpdir(), 'weqbot-native-'));
   try {
     const total = files.length;
@@ -616,7 +660,7 @@ async function install(manifest, files, localDir) {
     const markerFile = join(staging, '.installed.json');
     await writeFile(
       markerFile,
-      `${JSON.stringify(await createMarker(manifest, files, buildInfo), null, 2)}\n`,
+      `${JSON.stringify(await createMarker(manifest, files, buildInfo, proof), null, 2)}\n`,
     );
     await installNativeFiles({
       root,
@@ -643,7 +687,7 @@ async function install(manifest, files, localDir) {
   }
 }
 
-async function createMarker(manifest, files, buildInfo) {
+async function createMarker(manifest, files, buildInfo, proof) {
   // 同 tag 的多次 fetch 要合并，不能把之前的条目冲掉，否则 --check 会漏检这批文件。
   // 换 tag 说明整份换新，旧的条目直接丢掉。
   const previous = await readMarker();
@@ -663,6 +707,7 @@ async function createMarker(manifest, files, buildInfo) {
     buildTime: validity.buildAt ?? manifest.buildTime,
     ...(validity.expireAt ? { expiresAt: validity.expireAt } : {}),
     fetchedAt: new Date().toISOString(),
+    ...(proof ? { releaseProof: proof } : {}),
     files: [...merged.values()],
   };
 }
@@ -920,7 +965,7 @@ async function main() {
   else if (pin) log(`版本：${version}（锚定于 ${PIN}）`);
   else log(`⚠ 没有 ${PIN}，这次按 latest 取；建议锚一份，避免代码与 native 悄悄漂开`);
 
-  const { manifest, localDir } = await loadManifest(version);
+  const { manifest, localDir, proof } = await loadManifest(version);
   if (!manifest?.tag) throw new Error('manifest 里没有 tag 字段，发布仓格式不对？');
 
   const remoteValidity = manifestValidity(manifest);
@@ -945,12 +990,12 @@ async function main() {
   }
   log(`来源：${localDir ?? `${releaseRepo}@${manifest.tag}`}`);
   log(`写入：${root}`);
-  const installedBuildInfo = await install(manifest, files, localDir);
+  const installedBuildInfo = await install(manifest, files, localDir, proof);
 
   // 日期取自候选二进制，验证与安装成功后才允许更新版本锚。
   const hostBuildInfo = dryRun ? undefined : installedBuildInfo;
   const validity = manifestValidity(manifest, hostBuildInfo);
-  if (writePin && !dryRun) await writePinFile(manifest, pin, hostBuildInfo);
+  if (writePin && !dryRun) await writePinFile(manifest, pin, hostBuildInfo, proof);
 
   if (!dryRun && isStale(validity)) {
     const text = validityText(validity) ?? '有效期未知';

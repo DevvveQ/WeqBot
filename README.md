@@ -33,3 +33,12 @@ cd WeqBot
 pnpm install
 pnpm dev
 ```
+
+### 固定宿主（weq-bot）
+
+受控发布包使用固定入口 `weq-bot`（Windows `weq-bot.exe`）配同目录 `weq-bot.sig`，同一程序承载 CLI、WebUI 与 `--serve` daemon。入口只执行随包清单中的 `cli.mjs` / `daemon.mjs`，加载前校验宿主签名、全部外部文件摘要、release manifest 原始字节签名、平台摘要与 `.nbp_sec` 密封，并通过进程内握手确认 `bot` 角色和初始化状态。普通 Node 与外部 `--native-dir` 不会获得受保护权限。
+
+- 构建：`pnpm build:webui && pnpm native:fetch && pnpm build:host`
+- 签名：独立受控步骤执行 `node scripts/sign-host.mjs <host-dir> bot`（私钥不进入普通构建、测试或分发）
+- 本地测试夹具：`node scripts/verify-host-fixture.mjs --native <test-host-proofs 构建产物>`
+- 无真实账号的受保护自检：`weq-bot --self-check <wrapper.node>`（内部 `checkSigner(..., 1)`）
