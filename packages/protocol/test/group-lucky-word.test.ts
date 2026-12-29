@@ -270,22 +270,34 @@ test('图片地址按 pic-<index>.png 拼，前缀多余斜杠被收掉', () => 
   );
 });
 
-test('缺省 skey 时用 p_skey 计算 bkn，retcode=41 抛 WebAuthError', async () => {
+test('bkn 固定按 skey 计算，缺省 skey 或服务端返回 41 时抛 WebAuthError', async () => {
   const calls = transport([{ retcode: 0, data: { word_list: [], is_lucky_word_closed: true } }]);
   await fetchGroupLuckyWordList(
-    { uin: '10001', skey: '', pskey: 'synthetic-qun-pskey' },
+    { uin: '10001', skey: '@synthetic-skey', pskey: 'synthetic-qun-pskey' },
     { groupCode: '123456' },
   );
-  assert.equal(
+  assert.equal(new URL(calls[0]!.url).searchParams.get('bkn'), String(computeBkn('@synthetic-skey')));
+  assert.notEqual(
     new URL(calls[0]!.url).searchParams.get('bkn'),
     String(computeBkn('synthetic-qun-pskey')),
   );
 
-  transport([{ retcode: 41, msg: 'verify fail.[Verify fail, 112:invalid private skey]' }]);
+  const missingSkeyCalls = transport([{ retcode: 0, data: { word_list: [] } }]);
   await assert.rejects(
     () =>
       fetchGroupLuckyWordList(
         { uin: '10001', skey: '', pskey: 'synthetic-qun-pskey' },
+        { groupCode: '123456' },
+      ),
+    (error: unknown) => error instanceof WebAuthError && error.code === 41,
+  );
+  assert.equal(missingSkeyCalls.length, 0);
+
+  transport([{ retcode: 41, msg: 'cookie has not skey' }]);
+  await assert.rejects(
+    () =>
+      fetchGroupLuckyWordList(
+        { uin: '10001', skey: '@synthetic-skey', pskey: 'synthetic-qun-pskey' },
         { groupCode: '123456' },
       ),
     (error: unknown) => error instanceof WebAuthError && error.code === 41,

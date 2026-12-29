@@ -7,7 +7,8 @@
  *   - `draw_lottery` 抽取一个新的幸运字符；
  *   - `setting`    启用 / 关闭群幸运字符功能（`cmd` 1 / 0）。
  *
- * 认证：`bkn = bkn(p_skey || skey)`（URL 查询参数），cookie 用 `qun.qq.com` 域凭据。
+ * 认证：`bkn = bkn(skey)`（URL 查询参数），cookie 需同时带 `qun.qq.com` 的 `p_skey` 与全局 `skey`
+ * （实测仅带 `p_skey` 服务端返 41 `cookie has not skey`，`bkn` 按 `p_skey` 计算返 41 `bkn auth fail`）。
  * `word_list` 在功能未开启时不返回列表，只回 `is_lucky_word_closed: true` 与
  * `member_privilege`，所以「未开启」是正常状态而不是错误。
  *
@@ -297,7 +298,8 @@ async function postLuckyWord<T extends RawCallResult>(
   action: string,
   retry: boolean,
 ): Promise<T> {
-  const bkn = computeBkn(cred.pskey || cred.skey);
+  if (!cred.skey) throw new WebAuthError(`${action}失败：缺少全局 skey`, 41);
+  const bkn = computeBkn(cred.skey);
   const url = `https://qun.qq.com/cgi-bin/group_lucky_word/${endpoint}?bkn=${bkn}`;
   const ret = await webRequestJson<T>(url, {
     method: 'POST',
