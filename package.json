@@ -28,6 +28,8 @@
     "native:fetch": "node scripts/fetch-native.mjs",
     "native:check": "node scripts/fetch-native.mjs --check",
     "sign:audit": "tsx scripts/sign-audit.mjs",
+    "sign:tables:generate": "node --import tsx scripts/sign-tables.mjs generate",
+    "sign:tables:check": "node --import tsx scripts/sign-tables.mjs check",
     "smoke:onebot": "node scripts/smoke-onebot.mjs",
     "docs:actions": "tsx scripts/dump-onebot-docs.mjs",
     "docs:actions:check": "tsx scripts/dump-onebot-docs.mjs --check",

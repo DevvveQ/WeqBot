@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "target": "darwin-x64",
+  "wrapperSha256": "0202020202020202020202020202020202020202020202020202020202020202",
+  "mode2": [
+    "Fixture.ModeTwo",
+    "Fixture.Special.__proto__"
+  ],
+  "mode3": [
+    "Fixture.Case.Sensitive",
+    "Fixture.ModeThree",
+    "Fixture.NotOnWin",
+    "Fixture.Special.constructor",
+    "fixture.case.sensitive"
+  ],
+  "qqVersion": "9.9.99-fixture",
+  "source": "synthetic fixture darwin-x64",
+  "assetSha256": "abababababababababababababababababababababababababababababababab",
+  "extractedAt": "2026-12-30T00:00:00Z",
+  "extractorCommit": "fixture-commit"
+}

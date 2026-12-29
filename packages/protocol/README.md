@@ -126,3 +126,24 @@ diff -r ../WeQ/packages/protocol/src packages/protocol/src
 非商业自用没有问题。但**对外发版属于公开发布**：发布前需要确认这条口径仍然成立，
 或把相关文件改写成独立实现。新增抄自 SnowLuma 的文件，在文件头写明来源路径
 （现有做法，见 `src/oidb/group-admin/set-group-admin.ts`）。
+
+## 动态签名策略
+
+`@weqbot/protocol` 是签名策略的唯一实现，保持纯 TS：不读磁盘、不加载 native。实际
+`(needSign, mode)` 由完整快照查表给出，注册目录与实测证据只用于审计：
+
+- `SignPolicyRegistry`：按 `(target, wrapperSha256)` 保存已激活扫描表，按 `sessionId`
+  绑定会话；精确匹配扫描表优先，否则回落同端内置完整表。`viewForSession()` 捕获当前
+  快照供一次请求内复用，之后替换快照不影响进行中的 view。
+- `parseSignSnapshot(input, expectations?)`：校验 `schemaVersion/target/wrapperSha256/
+  mode2/mode3`（UTF-8 升序、去重、互斥、Linux mode2 为空），失败抛错且不污染已有表。
+- `setDefaultSignPolicy(policy)`：让 `sendPacket` / `sendOidb` 按 `sessionId` 自动查当前
+  快照；也可给这两个函数最后一个参数传显式 `SignResolver`。显式 `override` 语义保持
+  为只覆盖传入字段。未配置时回落旧平台兼容内置表 `resolveSign(cmd, platform?, target?)`。
+- `SIGN_REGISTRATIONS`（兼容导出 `SIGN_RULES` 仅保留键）与 `auditSignRules()` 分离；
+  命令未登记仍可按快照命中，未登记只在审计中暴露。
+- 五端内置完整表由 `node --import tsx scripts/sign-tables.mjs generate [A_dir]` 从 A
+  交付离线生成，用 `... check [A_dir]`（或 `pnpm sign:tables:check`）逐字节核验。
+- 测试夹具位于 `test/fixtures/sign-tables/` 与 `test/sign-policy.test.ts`（脱敏合成数据，
+  覆盖注册/未注册、mode 2↔3、旧表有而新表无、大小写、特殊键、跨 target/wrapper/
+  会话隔离、替换快照与 fake native 参数断言）。

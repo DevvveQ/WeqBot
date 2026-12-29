@@ -13,7 +13,13 @@
  *   - 未登记 → 运行时会静默按「不签名」发包，最危险，优先级最高。
  */
 
-import { SIGN_RULES, UNCONFIRMED_SIGN_COMMANDS, type SignRule } from './sign-policy';
+import {
+  isRegisteredSignCommand,
+  SIGN_REGISTRATIONS,
+  UNCONFIRMED_SIGN_COMMANDS,
+} from './sign-registration';
+import { getBuiltinSignSnapshot, legacyTargetForRuntime } from './sign-snapshot';
+import { platformOfSignTarget, type ResolvedSign, type SignTarget } from './sign-types';
 
 export type Platform = NodeJS.Platform;
 
@@ -255,68 +261,73 @@ export const MEASURED_COMMANDS: Readonly<Record<string, ReadonlyArray<keyof Sign
 export interface SignAuditEntry {
   /** wire 命令。 */
   command: string;
-  /** 当前登记的策略（未登记为 `undefined`）。 */
-  rule: SignRule | undefined;
-  /** 该平台是否会被要求签名。 */
-  needsSign: boolean | undefined;
+  /** 是否在注册目录中登记（只用于审计，不影响自动查表）。 */
+  registered: boolean;
+  /** 当前平台内置完整表给出的判定。 */
+  needsSign: boolean;
+  /** 当前平台内置完整表给出的 VM mode。 */
+  mode: 2 | 3;
   /** 证据等级。 */
   evidence: 'measured' | 'inferred' | 'none';
-  /** 优先级：`missing` 最危险（静默不签）。 */
+  /** 优先级：`missing` 最危险（未登记或静默不签）。 */
   priority: 'missing' | 'inferred';
 }
 
 export interface SignAuditOptions {
-  /** 待审计的命令；不传则审计整张表。 */
+  /** 待审计的命令；不传则审计注册目录 + 待确认 + 该端内置表全集。 */
   commands?: readonly string[];
   platform?: Platform;
+  /** 显式五端目标；不传时按平台兼容映射选择内置表。 */
+  target?: SignTarget;
 }
 
 function evidenceFor(command: string, platform: Platform): SignAuditEntry['evidence'] {
   const measured = MEASURED_COMMANDS[command];
   if (measured?.includes(platform as keyof SignEvidence)) return 'measured';
-  return Object.hasOwn(SIGN_RULES, command) ? 'inferred' : 'none';
+  return isRegisteredSignCommand(command) || Object.hasOwn(UNCONFIRMED_SIGN_COMMANDS, command)
+    ? 'inferred'
+    : 'none';
 }
 
-function needsSignOn(rule: SignRule, platform: Platform): boolean {
-  if (typeof rule.sign === 'object') {
-    if (platform === 'win32') return rule.sign.win32;
-    if (platform === 'darwin') return rule.sign.darwin;
-    return rule.sign.linux;
-  }
-  if (rule.sign === 'all') return true;
-  if (rule.sign === 'none') return false;
-  if (rule.sign === 'non-linux') return platform !== 'linux';
-  return platform !== 'darwin'; // not-darwin
+function defaultAuditCommands(target: SignTarget): string[] {
+  const snapshot = getBuiltinSignSnapshot(target);
+  return [
+    ...new Set([
+      ...Object.keys(SIGN_REGISTRATIONS),
+      ...Object.keys(UNCONFIRMED_SIGN_COMMANDS),
+      ...snapshot.mode2,
+      ...snapshot.mode3,
+    ]),
+  ].sort();
 }
 
 /**
- * 生成某平台的待测清单。
+ * 生成某平台的待审计清单。
  *
- * 只返回需要**复测**的（`inferred` 或 `missing`）：已实测的、以及本平台
- * 明确不签名且证据充分的，不占版面。
+ * 实际 `needsSign/mode` 直接取自内置完整快照，不再在审计模块重复一份平台规则。
  */
 export function auditSignRules(options: SignAuditOptions = {}): SignAuditEntry[] {
   const platform = options.platform ?? process.platform;
-  const commands =
-    options.commands ??
-    [...new Set([...Object.keys(SIGN_RULES), ...Object.keys(UNCONFIRMED_SIGN_COMMANDS)])].sort();
+  const target = options.target ?? legacyTargetForRuntime(platform);
+  const targetPlatform = target ? platformOfSignTarget(target) : platform;
+  const commands = options.commands ?? defaultAuditCommands(target);
+  const snapshot = getBuiltinSignSnapshot(target);
 
   const entries: SignAuditEntry[] = [];
   for (const command of commands) {
-    const rule = (SIGN_RULES as Record<string, SignRule>)[command];
-    const evidence = evidenceFor(command, platform);
+    const evidence = evidenceFor(command, options.platform ?? targetPlatform);
     if (evidence === 'measured') continue;
-
+    const resolved: ResolvedSign = snapshot.resolve(command);
     entries.push({
       command,
-      rule,
-      needsSign: rule ? needsSignOn(rule, platform) : undefined,
+      registered: isRegisteredSignCommand(command),
+      needsSign: resolved.needSign,
+      mode: resolved.mode,
       evidence,
       priority: evidence === 'none' ? 'missing' : 'inferred',
     });
   }
 
-  // missing 优先，其次按命令名排序，便于逐条勾。
   return entries.sort((left, right) => {
     if (left.priority !== right.priority) return left.priority === 'missing' ? -1 : 1;
     return left.command.localeCompare(right.command);
@@ -329,22 +340,21 @@ export function formatSignAudit(entries: readonly SignAuditEntry[], platform: Pl
   const inferred = entries.filter((entry) => entry.priority === 'inferred');
   const lines: string[] = [
     `签名实测清单（${platform}）`,
-    `  未登记（运行时会静默不签，优先测）：${missing.length} 条`,
-    `  有登记但本平台未实测（结论是推断的）：${inferred.length} 条`,
+    `  未登记 / 无证据（优先处理）：${missing.length} 条`,
+    `  有登记但本平台未实测（结论来自表/推断）：${inferred.length} 条`,
     '',
   ];
 
   if (missing.length > 0) {
-    lines.push('## 未登记');
+    lines.push('## 未登记 / 无证据');
     for (const entry of missing) lines.push(`  ${entry.command}`);
     lines.push('');
   }
   if (inferred.length > 0) {
     lines.push('## 本平台未实测');
     for (const entry of inferred) {
-      const needsSign =
-        entry.needsSign === undefined ? '?' : entry.needsSign ? '需要签名' : '不签名';
-      lines.push(`  ${entry.command.padEnd(46)} 当前登记：${needsSign}`);
+      const needsSign = entry.needsSign ? `需要签名(mode=${entry.mode})` : '不签名';
+      lines.push(`  ${entry.command.padEnd(46)} 当前表判定：${needsSign}`);
     }
   }
   return lines.join('\n');

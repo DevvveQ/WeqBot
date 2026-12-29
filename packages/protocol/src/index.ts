@@ -40,9 +40,41 @@ export {
   formatSignAudit,
   MEASURED_COMMANDS,
   type SignAuditEntry,
+  type SignAuditOptions,
+  type SignEvidence,
 } from './sign-audit';
-export { oidbCommand, resolveSign, SIGN_RULES, UNCONFIRMED_SIGN_COMMANDS } from './sign-policy';
-export type { ResolvedSign, SignMode, SignRule } from './sign-policy';
+export {
+  createBuiltinSignResolver,
+  getBuiltinSignSnapshot,
+  getDefaultSignPolicy,
+  isSignTarget,
+  oidbCommand,
+  parseSignSnapshot,
+  platformOfSignTarget,
+  resolveSign,
+  resolveSignForTarget,
+  setDefaultSignPolicy,
+  SIGN_REGISTRATIONS,
+  SIGN_RULES,
+  SIGN_TARGETS,
+  signTargetForPlatform,
+  SignPolicyRegistry,
+  UNCONFIRMED_SIGN_COMMANDS,
+  validateAllBuiltinSignSnapshots,
+} from './sign-policy';
+export type {
+  ResolvedSign,
+  SignedCommand,
+  SignMode,
+  SignPolicyBinding,
+  SignPolicySource,
+  SignPolicyView,
+  SignResolver,
+  SignSnapshot,
+  SignSnapshotExpectations,
+  SignTableSource,
+  SignTarget,
+} from './sign-policy';
 
 export { invokeOidb, invokeTrpc } from './oidb/invoke';
 export { GetUserStep, ReportSteps } from './sports';

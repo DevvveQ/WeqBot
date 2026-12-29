@@ -26,7 +26,7 @@ import {
   type HighwaySession,
 } from '../../highway/highway-client';
 import { RESP_DATA_HIGHWAY_HEAD } from '../../highway/ntv2-schemas';
-import type { OidbNative, TrpcNative } from '../../transport';
+import { sendPacket, type OidbNative, type TrpcNative } from '../../transport';
 
 /** Faceroam 客户端环境常量（抓包值；服务端对版本号不敏感）。 */
 const FACEROAM_OS_VERSION = '10.0.26200';
@@ -611,7 +611,7 @@ export namespace AddCustomFace {
       field7: 9,
       tail: { inner: { field1: 0, field2: 0, field3: '0' }, field2: 1 },
     });
-    const raw = await nt.sendPacket(pid, BDH_CMD, Buffer.from(reqBytes), false);
+    const raw = await sendPacket(nt, pid, BDH_CMD, reqBytes);
     const resp = decode(BDH_RESP, new Uint8Array(raw));
     params.beforeSend?.();
     const inner = (resp.inner ?? {}) as Record<string, unknown>;

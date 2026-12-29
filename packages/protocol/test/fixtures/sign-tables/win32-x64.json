@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "target": "win32-x64",
+  "wrapperSha256": "0101010101010101010101010101010101010101010101010101010101010101",
+  "mode2": [
+    "Fixture.ModeTwo",
+    "Fixture.Special.__proto__"
+  ],
+  "mode3": [
+    "Fixture.Case.Sensitive",
+    "Fixture.ModeThree",
+    "Fixture.Special.constructor",
+    "fixture.case.sensitive"
+  ],
+  "qqVersion": "9.9.99-fixture",
+  "source": "synthetic fixture win32-x64",
+  "assetSha256": "abababababababababababababababababababababababababababababababab",
+  "extractedAt": "2026-12-30T00:00:00Z",
+  "extractorCommit": "fixture-commit"
+}

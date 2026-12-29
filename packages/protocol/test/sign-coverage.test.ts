@@ -15,6 +15,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { SIGN_RULES, UNCONFIRMED_SIGN_COMMANDS, oidbCommand } from '../src/sign-policy';
+import { validateAllBuiltinSignSnapshots } from '../src/sign-snapshot';
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -72,4 +73,30 @@ test('所有 OIDB spec 的签名都已登记', () => {
       .map((entry) => `  ${entry.wire} (${entry.file})`)
       .join('\n')}`,
   );
+});
+
+
+test('内省五端内置完整表均通过校验且具备可追溯元数据', () => {
+  const snapshots = validateAllBuiltinSignSnapshots();
+  assert.equal(snapshots.length, 5);
+  for (const snapshot of snapshots) {
+    assert.ok(snapshot.mode2.length + snapshot.mode3.length > 0, `${snapshot.target} 不应为空表`);
+    assert.ok(snapshot.mode2.every((cmd) => !snapshot.mode3.includes(cmd)));
+    assert.equal(typeof snapshot.metadata.qqVersion, 'string');
+    assert.equal(typeof snapshot.metadata.source, 'string');
+    assert.match(String(snapshot.metadata.assetSha256), /^[a-f0-9]{64}$/);
+  }
+});
+
+test('除 transport.ts 外源码不得直调 native sendPacket / sendOidbPacket', () => {
+  const root = join(import.meta.dirname, '..', 'src');
+  const offenders: string[] = [];
+  for (const file of walk(root)) {
+    if (file.endsWith('/transport.ts')) continue;
+    const source = readFileSync(file, 'utf8');
+    if (/\.sendPacket\s*\(|\.sendOidbPacket\s*\(/.test(source)) {
+      offenders.push(file.replace(root, ''));
+    }
+  }
+  assert.deepEqual(offenders, []);
 });

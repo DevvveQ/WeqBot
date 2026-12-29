@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "target": "linux-arm64",
+  "wrapperSha256": "0505050505050505050505050505050505050505050505050505050505050505",
+  "mode2": [],
+  "mode3": [
+    "Fixture.Case.Sensitive",
+    "Fixture.ModeThree",
+    "Fixture.NotOnWin",
+    "Fixture.Special.constructor",
+    "fixture.case.sensitive"
+  ],
+  "qqVersion": "9.9.99-fixture",
+  "source": "synthetic fixture linux-arm64",
+  "assetSha256": "abababababababababababababababababababababababababababababababab",
+  "extractedAt": "2026-12-30T00:00:00Z",
+  "extractorCommit": "fixture-commit"
+}
