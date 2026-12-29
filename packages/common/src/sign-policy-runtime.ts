@@ -151,11 +151,15 @@ interface PathContext {
   wrapperPath: string;
   scanner: ScanSignListFn;
   prefetch: boolean;
-  /** 每次 bind/prefetch/refresh 递增；旧代次任务不得发布绑定或记录退避。 */
+  /** 目标身份或配置真正变化时递增；追加同一有效文件的消费者不递增。 */
   generation: number;
   pending: boolean;
   pendingForce: boolean;
+  /** 最近一次目标通知/成功扫描确认的文件指纹（null 表示缺失或不可读）。 */
+  lastStamp: SignRuntimeFileStamp | null;
   lastDigest?: string;
+  /** 连续文件变化/过期任务计数，用于避免忙循环。 */
+  fileChangeStreak: number;
 }
 
 interface SuccessfulScan {
@@ -191,6 +195,36 @@ class FileChangedError extends Error {
     super(message);
     this.name = 'SignRuntimeFileChangedError';
   }
+}
+
+/** B N-API `[FILE_CHANGED]` 与 JS 侧 FileChangedError 都按文件替换处理。 */
+function isFileChangedFailure(error: unknown, depth = 0): boolean {
+  if (error instanceof FileChangedError) return true;
+  if (typeof error === 'string') return error.trimStart().startsWith('[FILE_CHANGED]');
+  if (!error || typeof error !== 'object' || depth > 3) return false;
+  const record = error as { message?: unknown; cause?: unknown };
+  if (
+    typeof record.message === 'string' &&
+    record.message.trimStart().startsWith('[FILE_CHANGED]')
+  ) {
+    return true;
+  }
+  if (record.cause !== undefined && record.cause !== error) {
+    return isFileChangedFailure(record.cause, depth + 1);
+  }
+  return false;
+}
+
+function sameIdentityStamp(
+  a: SignRuntimeFileStamp | null,
+  b: SignRuntimeFileStamp | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  return sameStamp(a, b);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function errorMessage(error: unknown): string {
@@ -502,6 +536,16 @@ export class SignPolicyRuntime {
     const target = request.target;
     const wrapperPath = request.wrapperPath ?? null;
     const scanner = request.scanner;
+    if (wrapperPath && scanner && !this.disposed) {
+      // 目标通知阶段同步核对文件指纹（仅 stat 元数据，不哈希/扫描/读包）；
+      // 目标已换包或不可读时，在创建新绑定前让所有跟随该目标的会话立即回落内置表。
+      this.preparePath(
+        target,
+        wrapperPath,
+        scanner,
+        this.pathContexts.get(pathKey(target, wrapperPath))?.prefetch ?? false,
+      );
+    }
     const existing = this.bindings.get(key);
     let wrapperSha256: string | undefined;
     let remembered: {
@@ -567,6 +611,13 @@ export class SignPolicyRuntime {
       ...(remembered.mode3Count !== undefined ? { mode3Count: remembered.mode3Count } : {}),
       updatedAt: this.now(),
     };
+    const currentFailure = wrapperPath
+      ? this.failures.get(pathKey(target, wrapperPath))
+      : undefined;
+    if (currentFailure && wrapperSha256 === undefined) {
+      binding.lastError = currentFailure.lastError;
+      binding.retryAt = currentFailure.nextAt;
+    }
     this.bindings.set(key, binding);
     this.emitBinding(binding);
 
@@ -845,6 +896,92 @@ export class SignPolicyRuntime {
     this.failures.delete(pKey);
   }
 
+  /**
+   * 目标通知/绑定阶段的同步身份核对：只 stat 元数据（不哈希、不扫描、不读包）。
+   * 指纹变化或文件缺失/不可读时，立即让所有跟随该目标的会话回落内置表，并清掉
+   * 旧文件的退避与内存已验证摘要；相同有效文件保持现有表。
+   */
+  private preparePath(
+    target: string,
+    wrapperPath: string,
+    scanner: ScanSignListFn,
+    prefetchFlag?: boolean,
+  ): { state: PathContext; identityChanged: boolean } {
+    const pKey = pathKey(target, wrapperPath);
+    const existingState = this.pathContexts.get(pKey);
+    if (!existingState) {
+      const initialStamp = readStampSync(wrapperPath);
+      const created: PathContext = {
+        target,
+        wrapperPath,
+        scanner,
+        prefetch: prefetchFlag ?? false,
+        generation: 1,
+        pending: false,
+        pendingForce: false,
+        lastStamp: initialStamp,
+        fileChangeStreak: 0,
+      };
+      this.pathContexts.set(pKey, created);
+      const remembered = this.memoryVerified.get(pKey);
+      if (remembered && !sameIdentityStamp(remembered.stamp, initialStamp)) {
+        this.memoryVerified.delete(pKey);
+        this.invalidateBindingsForPath(target, wrapperPath);
+      }
+      return { state: created, identityChanged: false };
+    }
+    const state = existingState;
+    state.scanner = scanner;
+    if (prefetchFlag !== undefined) state.prefetch = prefetchFlag;
+
+    const stamp = readStampSync(wrapperPath);
+    if (sameIdentityStamp(state.lastStamp, stamp)) {
+      return { state, identityChanged: false };
+    }
+    state.generation += 1;
+    state.lastStamp = stamp;
+    delete state.lastDigest;
+    state.fileChangeStreak = 0;
+    this.clearFailure(pKey, true);
+    this.memoryVerified.delete(pKey);
+    this.invalidateBindingsForPath(target, wrapperPath);
+    if (this.inflightByPath.has(pKey)) {
+      state.pending = true;
+      state.pendingForce = true;
+    }
+    this.log('debug', 'sign-policy-target-changed', {
+      target,
+      wrapperPath,
+      generation: state.generation,
+      hasFile: stamp !== null,
+    });
+    return { state, identityChanged: true };
+  }
+
+  private invalidateBindingsForPath(target: string, wrapperPath: string): void {
+    for (const binding of this.bindings.values()) {
+      if (binding.target !== target || binding.wrapperPath !== wrapperPath || !binding.scanner) {
+        continue;
+      }
+      const hadDerived =
+        binding.wrapperSha256 !== undefined ||
+        binding.lastError !== undefined ||
+        binding.retryAt !== undefined ||
+        binding.state !== 'builtin';
+      if (!hadDerived) continue;
+      delete binding.wrapperSha256;
+      delete binding.scannerVersion;
+      delete binding.elapsedMs;
+      delete binding.mode2Count;
+      delete binding.mode3Count;
+      delete binding.lastError;
+      delete binding.retryAt;
+      binding.state = 'pending';
+      binding.updatedAt = this.now();
+      this.emitBinding(binding);
+    }
+  }
+
   private requestPath(
     target: string,
     wrapperPath: string,
@@ -852,25 +989,22 @@ export class SignPolicyRuntime {
     options: { prefetch?: boolean; force?: boolean } = {},
   ): PathContext {
     const pKey = pathKey(target, wrapperPath);
-    let state = this.pathContexts.get(pKey);
-    if (!state) {
-      state = {
-        target,
-        wrapperPath,
-        scanner,
-        prefetch: options.prefetch ?? false,
-        generation: 0,
-        pending: false,
-        pendingForce: false,
-      };
-      this.pathContexts.set(pKey, state);
-    } else {
-      state.scanner = scanner;
-      if (options.prefetch !== undefined) state.prefetch = options.prefetch;
-    }
-    state.generation += 1;
-    const force = Boolean(options.force);
+    const prepared = this.preparePath(target, wrapperPath, scanner, options.prefetch);
+    const state = prepared.state;
+    const force = Boolean(options.force) || prepared.identityChanged;
     if (force) this.clearFailure(pKey, true);
+    if (this.inflightByPath.has(pKey)) {
+      // 同一有效文件/配置在途时，追加消费者共享本轮结果；只有真正目标变化才标记补跑。
+      if (prepared.identityChanged) {
+        state.pending = true;
+        state.pendingForce = true;
+      }
+      return state;
+    }
+    if (!force) {
+      const failure = this.failures.get(pKey);
+      if (failure && this.now() < failure.nextAt) return state;
+    }
     this.schedulePath(state, force);
     return state;
   }
@@ -879,7 +1013,7 @@ export class SignPolicyRuntime {
     if (this.disposed) return;
     const pKey = pathKey(state.target, state.wrapperPath);
     if (this.inflightByPath.has(pKey)) {
-      // 当前任务在途：记录最新请求，等它在异步边界收尾后补跑最新代次。
+      // 当前任务在途：仅在目标/配置真正变化时安排补跑。
       state.pending = true;
       state.pendingForce = state.pendingForce || ignoreBackoff;
       return;
@@ -913,13 +1047,19 @@ export class SignPolicyRuntime {
    * - 同一摘要的正常刷新保留当前扫描表，不闪回；
    * - 新摘要清除旧内容的失败退避，避免换包被旧退避拖住。
    */
-  private observeDigest(target: string, wrapperPath: string, sha256: string): void {
+  private observeDigest(
+    target: string,
+    wrapperPath: string,
+    sha256: string,
+    stamp: SignRuntimeFileStamp,
+  ): void {
     const pKey = pathKey(target, wrapperPath);
     const state = this.pathContexts.get(pKey);
     if (state) {
       if (state.lastDigest !== undefined && state.lastDigest !== sha256) {
         this.clearFailure(pKey, true);
       }
+      state.lastStamp = stamp;
       state.lastDigest = sha256;
     }
     const remembered = this.memoryVerified.get(pKey);
@@ -936,19 +1076,23 @@ export class SignPolicyRuntime {
         delete binding.elapsedMs;
         delete binding.mode2Count;
         delete binding.mode3Count;
+        delete binding.lastError;
         delete binding.retryAt;
         binding.state = 'pending';
         binding.updatedAt = this.now();
         this.emitBinding(binding);
       }
     }
-    if (state && state.lastDigest === sha256) {
-      this.log('debug', 'sign-policy-observed-digest', {
-        target,
-        wrapperPath,
-        wrapperSha256: sha256,
-      });
-    }
+    this.log('debug', 'sign-policy-observed-digest', {
+      target,
+      wrapperPath,
+      wrapperSha256: sha256,
+    });
+  }
+
+  private fileChangeDelay(streak: number): number {
+    if (streak <= 1) return 0;
+    return Math.min(2_000, 10 * 2 ** Math.min(streak - 2, 8));
   }
 
   private async runPath(
@@ -978,23 +1122,31 @@ export class SignPolicyRuntime {
         }
         return;
       }
-      if (caught instanceof FileChangedError) {
-        // 被替换/改写不是同一有效版本的暂时故障：不记录失败退避，立即追最新内容。
-        if (state) {
-          state.pending = true;
-          state.pendingForce = true;
-        }
+      if (isFileChangedFailure(caught)) {
+        // B 原生 [FILE_CHANGED]/JS FileChangedError：不记失败退避，自动追稳定新文件；
+        // 连续变化按 streak 退让，避免忙循环。
+        state.fileChangeStreak += 1;
+        state.pending = true;
+        state.pendingForce = true;
+        const wait = this.fileChangeDelay(state.fileChangeStreak);
+        if (wait > 0) await delay(wait);
         return;
       }
+      const currentStamp = readStampSync(wrapperPath);
+      if (!sameIdentityStamp(state.lastStamp, currentStamp)) {
+        this.preparePath(target, wrapperPath, scanner, state.prefetch);
+        state.pending = true;
+        state.pendingForce = true;
+        return;
+      }
+      state.fileChangeStreak = 0;
       this.recordFailure(target, wrapperPath, caught);
       return;
     }
     if (!outcome) return;
 
     // 最后一个异步边界（缓存写锁释放）之后再核对文件身份与任务代次，随后才发布绑定。
-    const currentStamp = readStampSync(wrapperPath);
-    const identityMatches = sameStamp(currentStamp, outcome.stamp);
-    if (superseded || !identityMatches) {
+    if (!state || superseded) {
       if (state) {
         state.pending = true;
         state.pendingForce = true;
@@ -1003,17 +1155,41 @@ export class SignPolicyRuntime {
         target,
         wrapperPath,
         wrapperSha256: outcome.wrapperSha256,
-        superseded,
-        identityMatches,
+        superseded: true,
+        identityMatches: false,
       });
       return;
     }
+    const currentStamp = readStampSync(wrapperPath);
+    const identityMatches = sameStamp(currentStamp, outcome.stamp);
+    if (!identityMatches) {
+      state.fileChangeStreak += 1;
+      state.pending = true;
+      state.pendingForce = true;
+      const wait = this.fileChangeDelay(state.fileChangeStreak);
+      if (wait > 0) await delay(wait);
+      this.log('debug', 'sign-policy-outcome-stale', {
+        target,
+        wrapperPath,
+        wrapperSha256: outcome.wrapperSha256,
+        superseded: false,
+        identityMatches: false,
+      });
+      return;
+    }
+    state.fileChangeStreak = 0;
     this.clearFailure(pKey, true);
     this.applyOutcome(outcome);
   }
 
   private applyOutcome(outcome: SuccessfulScan): void {
     const { target, wrapperPath, wrapperSha256, stamp, result } = outcome;
+    const state = this.pathContexts.get(pathKey(target, wrapperPath));
+    if (state) {
+      state.lastStamp = stamp;
+      state.lastDigest = wrapperSha256;
+      state.fileChangeStreak = 0;
+    }
     this.installedSnapshots.add(snapshotKey(target, wrapperSha256));
     const meta = resultMetadata(result);
     this.memoryVerified.set(pathKey(target, wrapperPath), {
@@ -1067,7 +1243,7 @@ export class SignPolicyRuntime {
   ): Promise<SuccessfulScan | null> {
     const hashed = await hashSignWrapper(wrapperPath, this.readChunkBytes);
     const { sha256, stamp } = hashed;
-    this.observeDigest(target, wrapperPath, sha256);
+    this.observeDigest(target, wrapperPath, sha256, stamp);
 
     const early = await this.tryRestoreCache(target, sha256, wrapperPath, stamp);
     if (early) return early;
