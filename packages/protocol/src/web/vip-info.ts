@@ -20,7 +20,7 @@
  * - `clubStatus`：3 = 会员有效。不单独判它 —— 三档 is* 已经是归一后的结论。
  *
  * 错误约定与其它 cgi 一致：`-3000` / `-10000` 这类「票据不对」抛
- * {@link WebAuthError} 交由 withRetry 换票重试；`data` 缺失按票据失效处理
+ * {@link WebAuthError}，由宿主决定后续处理；`data` 缺失按票据失效处理
  * （过期 cookie 的典型表现），其余业务码照常抛 Error。
  */
 
@@ -41,11 +41,11 @@ export interface VipInfo {
 
 import { getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
-import { WEB_READ_RETRY, webRequestJson } from './http';
+import { webRequestJson } from './http';
 
 const ENDPOINT = 'https://club.vip.qq.com/qqvip/api/medal/home/queryUserInfo';
 
-/** 票据失效应换票重试的码（与群相册/空间同一套判据）。 */
+/** 表示票据失效的错误码（与群相册/空间同一套判据）。 */
 const AUTH_CODES = new Set([-3000, -10000]);
 
 /** 会员页；HAR 里还带一串 trace 参数，实测不带也能过，故只留页面本身。 */
@@ -152,10 +152,9 @@ export async function fetchVipInfo(cred: WebCredential, now = Date.now()): Promi
       'X-Requested-With': 'com.tencent.mobileqq',
       Referer: REFERER,
     },
-    retry: WEB_READ_RETRY,
   });
 
-  // `data` 缺失基本就是 cookie 过期（HTTP 仍 200）：换一套票据重试才有意义。
+  // `data` 缺失基本就是 cookie 过期（HTTP 仍 200）：向调用方报告失败，不自动重放。
   if (data.code !== 0 || !data.data) {
     const msg = `会员信息查询失败: code=${data.code ?? '?'} ${data.message ?? ''}`.trim();
     throw AUTH_CODES.has(data.code ?? -1) || !data.data

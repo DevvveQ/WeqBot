@@ -12,7 +12,7 @@
 import { getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, type WebCredential } from './credential';
 import { dressKind } from './dress-kind';
-import { WEB_READ_RETRY, webRequestJson } from './http';
+import { webRequestJson } from './http';
 
 /** 一个「自己正在用」的装扮项。 */
 export interface SelfDressItem {
@@ -121,7 +121,6 @@ export async function getSelfDress(cred: WebCredential): Promise<SelfDress> {
         naming: { namespace: 'Production', env: 'formal' },
       },
     }),
-    retry: WEB_READ_RETRY,
   });
   if (data.retCode !== 0) {
     throw new Error(`self dress retCode=${data.retCode} ${data.error?.message ?? ''}`.trim());
