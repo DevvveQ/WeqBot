@@ -1,6 +1,13 @@
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { WEB_READ_RETRY, webRequestText } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 import { parseQzoneCallback } from './qzone';
 
 export const QZONE_PROXY = 'https://h5.qzone.qq.com/proxy/domain/';
@@ -39,6 +46,17 @@ export function readQzoneData<T>(result: QzoneReadResponse<T>, label: string): T
   const code = result.error?.type ?? result.code;
   if (code === -3 || code === -3000 || code === -10000)
     throw new WebAuthError('QQ 空间登录态失效，请重新登录。', code);
+  const message = result.error?.msg || result.message || '';
+  if (
+    (code !== 0 || (result.subcode ?? 0) !== 0) &&
+    isQzoneNoAccess(code, result.subcode, message)
+  ) {
+    throw new WebAccessError(
+      message || `无权访问${label}`,
+      typeof code === 'number' ? code : undefined,
+      result.subcode,
+    );
+  }
   if (code !== 0 || (result.subcode ?? 0) !== 0 || !result.data)
     throw new Error(`读取${label}失败，请重试。`);
   return result.data;
@@ -90,10 +108,11 @@ export function parseQzoneVisitors(text: string, page: number) {
   const response = parseQzoneCallback<QzoneReadResponse<VisitorData>>(text);
   const noAccess =
     (response.error?.type ?? response.code) !== 0 &&
-    ((response.code === -99996 && response.subcode === -4009) ||
-      /无权(?:限)?(?:查看|访问)|没有权限|无访问权限|拒绝访问|访问受限/.test(
-        response.error?.msg || response.message || '',
-      ));
+    isQzoneNoAccess(
+      response.error?.type ?? response.code,
+      response.subcode,
+      response.error?.msg || response.message || '',
+    );
   if (noAccess) {
     return {
       status: 'forbidden' as const,

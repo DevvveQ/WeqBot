@@ -20,6 +20,7 @@ export * from './credentials-oidb';
 export * from './http';
 export * from './qzone-pagination';
 
+export * from './qzone-access';
 export * from './qzone';
 export * from './qzone_album';
 export * from './qzone_blog';

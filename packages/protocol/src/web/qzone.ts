@@ -17,8 +17,15 @@
  * 真正的空空间无法区分。真正的空空间返回空数组,映射为空列表。
  */
 
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { WEB_READ_RETRY, webRequestJson, webRequestText } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 
 /**
  * 判定「票据不对」的错误码 —— 与群相册同一套判据(见 group_album 的 AUTH_CODES)。
@@ -29,7 +36,9 @@ const AUTH_CODES = new Set([-3000, -10000]);
 
 function qzoneCodeError(what: string, code: number, message?: string): Error {
   const msg = `${what} failed: code=${code} ${message ?? ''}`.trim();
-  return AUTH_CODES.has(code) ? new WebAuthError(msg, code) : new Error(msg);
+  if (AUTH_CODES.has(code)) return new WebAuthError(msg, code);
+  if (isQzoneNoAccess(code, undefined, message)) return new WebAccessError(msg, code);
+  return new Error(msg);
 }
 
 /**

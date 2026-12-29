@@ -1,6 +1,13 @@
 import { parse, serialize, type DefaultTreeAdapterMap } from 'parse5';
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { WEB_READ_RETRY, webRequestBytes, webRequestText } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 import { parseQzoneJson } from './qzone';
 
 const BLOG_GATEWAY = 'https://user.qzone.qq.com/proxy/domain/b.qzone.qq.com/cgi-bin/blognew/';
@@ -64,10 +71,24 @@ function blogRequest(
 }
 
 function readData(raw: string, operation: string): Record<string, unknown> {
-  const result = parseQzoneJson<{ code?: number; message?: string; data?: unknown }>(raw);
+  const result = parseQzoneJson<{
+    code?: number;
+    subcode?: number;
+    message?: string;
+    data?: unknown;
+  }>(raw);
   if (result.code === -3000 || result.code === -10000)
     throw new WebAuthError(result.message || '请重新登录 QQ 空间', result.code);
-  if (result.code !== 0) throw new Error(result.message || `${operation}失败`);
+  if (result.code !== 0) {
+    if (isQzoneNoAccess(result.code, result.subcode, result.message)) {
+      throw new WebAccessError(
+        result.message || `无权访问${operation}`,
+        result.code,
+        result.subcode,
+      );
+    }
+    throw new Error(result.message || `${operation}失败`);
+  }
   const data = object(result.data);
   if (!data) throw new Error(`${operation}返回缺少内容`);
   return data;

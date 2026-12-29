@@ -1,5 +1,6 @@
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, equal, throws } from 'node:assert/strict';
 import { test } from 'node:test';
+import { WebAccessError, WebAuthError } from '../src/web/credential';
 import { parseQzoneProfile } from '../src/web/qzone_profile';
 
 const profile = {
@@ -97,4 +98,31 @@ test('忽略接口附带的隐藏值，访客农历月日与主人公历值按�
     '八月15日（农历）',
   );
   equal(decode({ ...profile, birthday: '00-00' }).personal.birthday, undefined);
+});
+
+test('无权访问空间资料抛 WebAccessError，票据失效仍抛 WebAuthError', () => {
+  throws(
+    () =>
+      parseQzoneProfile(
+        JSON.stringify({ code: -4009, subcode: -4009, message: '您无权访问' }),
+        false,
+      ),
+    (error: unknown) =>
+      error instanceof WebAccessError &&
+      error.code === 'FORBIDDEN' &&
+      error.upstreamCode === -4009 &&
+      error.subcode === -4009 &&
+      error.message === '空间资料失败：code=-4009 subcode=-4009 您无权访问',
+  );
+  throws(
+    () => parseQzoneProfile(JSON.stringify({ code: -3000, message: '请登录' }), false),
+    WebAuthError,
+  );
+  throws(
+    () => parseQzoneProfile(JSON.stringify({ code: -999, message: '未知错误' }), false),
+    (error: unknown) =>
+      error instanceof Error &&
+      !(error instanceof WebAccessError) &&
+      !(error instanceof WebAuthError),
+  );
 });

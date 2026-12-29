@@ -20,8 +20,15 @@
  * 非执行解析；评论/点赞一律从**数据**正则提取，永不 eval 远程内容。
  */
 
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { WEB_READ_RETRY, webRequestText } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 import { parseQzoneCallback } from './qzone';
 
 // ───────────────────────── 归一化形态 ─────────────────────────
@@ -915,7 +922,9 @@ const AUTH_CODES = new Set([-3000, -10000]);
 
 function qzoneCodeError(what: string, code: number, message?: string): Error {
   const msg = `${what} failed: code=${code} ${message ?? ''}`.trim();
-  return AUTH_CODES.has(code) ? new WebAuthError(msg, code) : new Error(msg);
+  if (AUTH_CODES.has(code)) return new WebAuthError(msg, code);
+  if (isQzoneNoAccess(code, undefined, message)) return new WebAccessError(msg, code);
+  return new Error(msg);
 }
 
 /** act_all 一页的解析结果：拼好的 HTML + 本页各动态的结构化句柄。 */

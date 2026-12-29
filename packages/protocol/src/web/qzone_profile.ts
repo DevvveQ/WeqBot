@@ -9,8 +9,15 @@
  * 只抛错；票据类错码统一抛 {@link WebAuthError}，调用方需要时可自行换票。
  */
 
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { webRequestText } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 import { assertQzoneWriteAccepted, parseQzoneFormReply } from './qzone-form-reply';
 import { parseQzoneJson } from './qzone';
 
@@ -21,7 +28,9 @@ function codeError(what: string, code: number, subcode?: number, message?: strin
   const text = `${what}失败：code=${code}${subcode ? ` subcode=${subcode}` : ''}${
     message ? ` ${message}` : ''
   }`.trim();
-  return AUTH_CODES.has(code) ? new WebAuthError(text, code) : new Error(text);
+  if (AUTH_CODES.has(code)) return new WebAuthError(text, code);
+  if (isQzoneNoAccess(code, subcode, message)) return new WebAccessError(text, code, subcode);
+  return new Error(text);
 }
 
 interface RawQzoneProfileResponse {

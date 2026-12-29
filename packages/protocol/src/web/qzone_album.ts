@@ -14,8 +14,15 @@
  */
 
 import { getDefaultClientIdentity } from './client-identity';
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { WEB_READ_RETRY, webRequestText } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 import { parseQzoneCallback } from './qzone';
 
 /**
@@ -27,7 +34,9 @@ const AUTH_CODES = new Set([-3000, -10000]);
 
 function qzoneCodeError(what: string, code: number, message?: string): Error {
   const msg = `${what} failed: code=${code} ${message ?? ''}`.trim();
-  return AUTH_CODES.has(code) ? new WebAuthError(msg, code) : new Error(msg);
+  if (AUTH_CODES.has(code)) return new WebAuthError(msg, code);
+  if (isQzoneNoAccess(code, undefined, message)) return new WebAccessError(msg, code);
+  return new Error(msg);
 }
 
 /** 网页调用用的浏览器 UA（个别 qzone cgi 缺了会拒），统一走单源身份画像。 */

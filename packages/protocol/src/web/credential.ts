@@ -87,6 +87,24 @@ export class WebAuthError extends Error {
 }
 
 /**
+ * 目标空间或内容明确拒绝当前账号访问（如 QQ 空间访问权限导致的 `-4009`、gotrpc `10023`）。
+ * 这是访客可见的预期权限状态，换票重试无效，也不属于服务内部故障。
+ */
+export class WebAccessError extends Error {
+  readonly code = 'FORBIDDEN' as const;
+
+  constructor(
+    message: string,
+    /** 上游 CGI / gotrpc 原始错误码，便于排障区分。 */
+    readonly upstreamCode?: number,
+    readonly subcode?: number,
+  ) {
+    super(message);
+    this.name = 'WebAccessError';
+  }
+}
+
+/**
  * 用 `domain` 的凭据跑 `fn`；抛 {@link WebAuthError} 就清缓存重跑**一次**。
  *
  * 只重试一次：新票也被拒说明不是过期问题（没登录 / 风控 / 没权限），再打只是徒劳。

@@ -29,8 +29,15 @@
  */
 
 import { encode, message } from '../protobuf';
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { WEB_READ_RETRY, webRequestJson } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 
 /** 与其余空间 web 模块同一套「票据不对」判据，好让 withRetry 换票重试。 */
 const AUTH_CODES = new Set([-3000, -10000]);
@@ -90,9 +97,11 @@ function isObject(value: unknown): value is QzonePublicJson {
 
 function fail(method: string, code: unknown, message: string): never {
   const text = `空友 ${method} 失败：retcode=${String(code)} ${message}`.trim();
-  throw typeof code === 'number' && AUTH_CODES.has(code)
-    ? new WebAuthError(text, code)
-    : new Error(text);
+  if (typeof code === 'number' && AUTH_CODES.has(code)) throw new WebAuthError(text, code);
+  if (isQzoneNoAccess(code, undefined, message)) {
+    throw new WebAccessError(text, typeof code === 'number' ? code : undefined);
+  }
+  throw new Error(text);
 }
 
 /** 一次 gotrpc 调用；`retry` 只给幂等读用，写操作一律不重放。 */

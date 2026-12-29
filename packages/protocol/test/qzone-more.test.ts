@@ -1,5 +1,6 @@
 import { deepEqual, equal, throws } from 'node:assert/strict';
 import { test } from 'node:test';
+import { WebAccessError } from '../src/web/credential';
 import { isQzonePageRequest } from '../src/web/qzone-pagination';
 import { parseQzoneGuestbook, parseQzoneVideos, parseQzoneVisitors } from '../src/web/qzone_more';
 import { parseQzoneShareComments, parseQzoneShares } from '../src/web/qzone_share';
@@ -139,6 +140,18 @@ test('留言板保留寄语、回复和续页，忽略上游附带的审核字�
   equal(page.next, 1);
   equal(Object.hasOwn(page, 'audit'), false);
   equal(parseQzoneGuestbook(raw, 1).next, null);
+  throws(
+    () =>
+      parseQzoneGuestbook(
+        '_Callback({code:-99996,subcode:-4009,message:"抱歉，您没有权限访问。"});',
+        0,
+      ),
+    (error: unknown) =>
+      error instanceof WebAccessError &&
+      error.code === 'FORBIDDEN' &&
+      error.subcode === -4009 &&
+      error.message === '抱歉，您没有权限访问。',
+  );
 });
 
 test('独立视频按 vid 去重，拒绝无进展游标，播放地址与封面分开', () => {

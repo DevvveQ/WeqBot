@@ -1,5 +1,12 @@
-import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
+import {
+  computeBkn,
+  cookieHeader,
+  WebAccessError,
+  WebAuthError,
+  type WebCredential,
+} from './credential';
 import { WEB_READ_RETRY, webRequestText } from './http';
+import { isQzoneNoAccess } from './qzone-access';
 import { mapMsgList, parseQzoneCallback } from './qzone';
 import type { QzoneNativeDetail } from '../qzone/feed-media-detail';
 
@@ -24,6 +31,14 @@ function accepted(text: string, hostUin: string, tid: string): Record<string, un
       throw new QzonePostNotFoundError();
     if (data.code === -3000 || data.code === -10000)
       throw new WebAuthError('说说补全登录态失效。', data.code);
+    const message = typeof data.message === 'string' ? data.message : '';
+    if (isQzoneNoAccess(data.code, data.subcode, message)) {
+      throw new WebAccessError(
+        message || '无权查看这条说说。',
+        typeof data.code === 'number' ? data.code : undefined,
+        typeof data.subcode === 'number' ? data.subcode : undefined,
+      );
+    }
     throw new Error('暂时无法补全这条说说。');
   }
   if (
