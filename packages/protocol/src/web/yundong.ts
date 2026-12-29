@@ -8,6 +8,7 @@
  * 仅包含只读查询：个人某天运动状态、某天排行榜/首页聚合、某天步数记录、
  * 月度步数日历和月度运动日历。
  */
+import { type AndroidIdentityProfile, getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestText } from './http';
 
@@ -16,13 +17,33 @@ const QUERY = 'scenes_from=sports_kuikly&scenes_version=1588';
 const PLATFORM_ID = 2;
 const AUTH_CODES = new Set([-3000, -10000]);
 
-/** 手 Q Android webview/kuikly UA（抓包样本）。桌面 UA 会拿到登录页 HTML。 */
-const YUNDONG_UA =
-  'Dalvik/2.1.0 (Linux; U; Android 13; 2109119BC Build/TKQ1.221114.001) ' +
-  'V1_AND_SQ_9.5.5_17558_HDBM_T QQ/9.5.5.44795 NetType/WIFI WebP/0.4.1 AppId/537415280 ' +
-  'Pixel/1080 StatusBarHeight/95 SimpleUISwitch/0 QQTheme/1000 QQExt/0 StudyMode/0 ' +
-  'CurrentMode/0 CurrentFontScale/1.0 GlobalDensityScale/0.9818182 AllowLandscape/false ' +
-  'InMagicWin/0';
+/** QQ 运动保守维持手 Q 9.5.5 正式版（避免低版本被拒，使用正式渠道并消除硬编码机型）。 */
+const YUNDONG_MIN_QQ_VERSION = '9.5.5';
+const YUNDONG_QQ_QUA = '9.5.5_17558_YYB_D';
+const YUNDONG_QQ_FULL_VERSION = '9.5.5.44795';
+const YUNDONG_QQ_APP_ID = '537415280';
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function yundongUserAgent(identity: AndroidIdentityProfile = getDefaultAndroidIdentity()): string {
+  if (compareSemver(identity.qqVersion, YUNDONG_MIN_QQ_VERSION) >= 0) {
+    return identity.dalvikUa;
+  }
+  return identity.buildDalvikUa({
+    qqQua: YUNDONG_QQ_QUA,
+    qqFullVersion: YUNDONG_QQ_FULL_VERSION,
+    qqAppId: YUNDONG_QQ_APP_ID,
+  });
+}
 
 type Raw = Record<string, unknown>;
 
@@ -106,7 +127,7 @@ async function postJson<T>(cred: WebCredential, path: string, body: unknown): Pr
     cookie: cookieHeader(cred),
     headers: {
       'Content-Type': 'application/json',
-      'User-Agent': YUNDONG_UA,
+      'User-Agent': yundongUserAgent(),
       Accept: 'application/json, text/plain, */*',
       'Accept-Language': 'zh-CN,zh;q=0.9',
     },

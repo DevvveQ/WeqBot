@@ -15,6 +15,8 @@
  *     严禁混用 macOS / Windows 字符串。
  */
 
+import { createHash } from 'node:crypto';
+
 export type IdentityTier = 'qqEmbeddedBrowser' | 'desktopBrowser';
 
 export type RequestSemantics = 'navigate' | 'cors' | 'websocket';
@@ -263,4 +265,476 @@ export function getDefaultClientIdentity(): ClientIdentityProfile {
 /** 设置或清除（传 `null`）当前进程默认的客户端身份画像。 */
 export function setDefaultClientIdentity(profile: ClientIdentityProfile | null): void {
   customDefaultIdentity = profile;
+}
+
+// ───────────────────── 单源手 Q Android 兼容画像 ─────────────────────
+
+/** 常见真实 Android 13/14 机型预设（避免全员写死同一台 2109119BC）。 */
+export interface AndroidDevicePreset {
+  readonly model: string;
+  readonly manufacturer: string;
+  readonly androidVersion: string;
+  readonly apiLevel: number;
+  readonly buildId: string;
+  readonly screenWidth: number;
+  readonly screenHeight: number;
+}
+
+export interface AndroidIdentityOptions {
+  /**
+   * 确定性派生种子（推荐传账号 UIN，如 `'10001'`）。
+   * 按 SHA-256 映射到 {@link ANDROID_DEVICE_POOL}，保证同账号稳定不漂移、不同用户不撞机。
+   */
+  seed?: string;
+  /** 显式覆盖机型代码（主要用于单测或自定义环境）。 */
+  model?: string;
+  /** 显式覆盖厂商名，同步写入 `deviceInfo` 的 `f=` 与 `sManu`。 */
+  manufacturer?: string;
+  /** 显式覆盖 Android 主版本号（例如 `'13'` / `'14'`）。 */
+  androidVersion?: string;
+  /** 显式覆盖 Android API Level（例如 `33` / `34`）。 */
+  apiLevel?: number;
+  /** 显式覆盖系统 Build ID（例如 `'UKQ1.230804.001'`）。 */
+  buildId?: string;
+  /** 显式覆盖屏幕宽度像素（写入 `Pixel/` 与 `deviceInfo` 的 `p=`）。 */
+  screenWidth?: number;
+  /** 显式覆盖屏幕高度像素（写入 `deviceInfo` 的 `p=`）。 */
+  screenHeight?: number;
+  /** 显式覆盖手 Q 三段版本号，默认 `'9.3.75'`。 */
+  qqVersion?: string;
+  /** 显式覆盖手 Q 四段完整版本号，默认 `'9.3.75.42350'`。 */
+  qqFullVersion?: string;
+  /** 显式覆盖手 Q QUA 后缀（不含 `V1_AND_SQ_` 前缀），默认 `'9.3.75_16580_YYB_D'`。 */
+  qqQua?: string;
+  /** 显式覆盖手 Q Android AppId，默认 `'537397776'`。 */
+  qqAppId?: string;
+  /** 显式覆盖 WebView 内核 Chromium 四段版本号，默认 `'121.0.6167.71'`。 */
+  chromeVersion?: string;
+  /** 显式覆盖 TBS 版本号，默认 `'047941'`。 */
+  tbsVersion?: string;
+  /** 显式覆盖网络类型标记，默认 `'WIFI'`。 */
+  netType?: string;
+}
+
+export interface AndroidDalvikUaOverride {
+  qqQua?: string;
+  qqFullVersion?: string;
+  qqAppId?: string;
+  netType?: string;
+}
+
+export interface AndroidIdentityProfile {
+  /** 用于派生该画像的种子（未传时为 `'default'`）。 */
+  readonly seed: string;
+  readonly model: string;
+  readonly manufacturer: string;
+  readonly androidVersion: string;
+  readonly apiLevel: number;
+  readonly buildId: string;
+  readonly screenWidth: number;
+  readonly screenHeight: number;
+  readonly qqVersion: string;
+  readonly qqFullVersion: string;
+  readonly qqQua: string;
+  readonly qqAppId: string;
+  readonly chromeVersion: string;
+  readonly tbsVersion: string;
+  readonly netType: string;
+  readonly dalvikUa: string;
+  readonly webviewUa: string;
+  /** 基于当前设备画像构造 Dalvik UA，允许端点按需覆写 QQ 版本段（如 yundong 保留 9.5.5）。 */
+  buildDalvikUa(override?: AndroidDalvikUaOverride): string;
+  /** 构造与当前画像（机型/厂商/系统版本/分辨率/网络类型）一致的 `sDeviceInfo` 串。 */
+  deviceInfo(deviceId: string): string;
+}
+
+/** 实测通过的正式版手 Q Android 默认参数（消除历史 9.2.66–9.5.5 / Chrome 150 / 4G-WIFI 横跳）。 */
+export const DEFAULT_ANDROID_QQ_VERSION = '9.3.75';
+export const DEFAULT_ANDROID_QQ_FULL_VERSION = '9.3.75.42350';
+export const DEFAULT_ANDROID_QQ_QUA = '9.3.75_16580_YYB_D';
+export const DEFAULT_ANDROID_QQ_APP_ID = '537397776';
+export const DEFAULT_ANDROID_CHROME_VERSION = '121.0.6167.71';
+export const DEFAULT_ANDROID_TBS_VERSION = '047941';
+export const DEFAULT_ANDROID_NET_TYPE = 'WIFI';
+
+const DEFAULT_ANDROID_SEED = 'default';
+const ANDROID_MODEL_UNSAFE_RE = /[\r\n\0();]/;
+
+/** 常见主流 Android 13/14 机型与真实格式 Build 池（不含历史写死机型）。 */
+export const ANDROID_DEVICE_POOL: readonly AndroidDevicePreset[] = Object.freeze([
+  Object.freeze({
+    model: '2211133C',
+    manufacturer: 'Xiaomi',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UKQ1.230804.001',
+    screenWidth: 1080,
+    screenHeight: 2400,
+  }),
+  Object.freeze({
+    model: '23127PN0CC',
+    manufacturer: 'Xiaomi',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UKQ1.230804.001',
+    screenWidth: 1200,
+    screenHeight: 2670,
+  }),
+  Object.freeze({
+    model: '23013RK75C',
+    manufacturer: 'Xiaomi',
+    androidVersion: '13',
+    apiLevel: 33,
+    buildId: 'TKQ1.220905.001',
+    screenWidth: 1440,
+    screenHeight: 3200,
+  }),
+  Object.freeze({
+    model: '23113RKC6C',
+    manufacturer: 'Xiaomi',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UKQ1.230804.001',
+    screenWidth: 1440,
+    screenHeight: 3200,
+  }),
+  Object.freeze({
+    model: 'V2309A',
+    manufacturer: 'vivo',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UP1A.231005.007',
+    screenWidth: 1260,
+    screenHeight: 2800,
+  }),
+  Object.freeze({
+    model: 'V2307A',
+    manufacturer: 'vivo',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UP1A.231005.007',
+    screenWidth: 1260,
+    screenHeight: 2800,
+  }),
+  Object.freeze({
+    model: 'V2241A',
+    manufacturer: 'vivo',
+    androidVersion: '13',
+    apiLevel: 33,
+    buildId: 'TP1A.220624.014',
+    screenWidth: 1260,
+    screenHeight: 2800,
+  }),
+  Object.freeze({
+    model: 'PHZ110',
+    manufacturer: 'OPPO',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UP1A.231005.007',
+    screenWidth: 1264,
+    screenHeight: 2780,
+  }),
+  Object.freeze({
+    model: 'PGEM10',
+    manufacturer: 'OPPO',
+    androidVersion: '13',
+    apiLevel: 33,
+    buildId: 'TP1A.220905.001',
+    screenWidth: 1440,
+    screenHeight: 3168,
+  }),
+  Object.freeze({
+    model: 'PJD110',
+    manufacturer: 'OnePlus',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UKQ1.230924.001',
+    screenWidth: 1440,
+    screenHeight: 3168,
+  }),
+  Object.freeze({
+    model: 'PHK110',
+    manufacturer: 'OnePlus',
+    androidVersion: '13',
+    apiLevel: 33,
+    buildId: 'TP1A.220905.001',
+    screenWidth: 1240,
+    screenHeight: 2772,
+  }),
+  Object.freeze({
+    model: 'SM-S9210',
+    manufacturer: 'samsung',
+    androidVersion: '14',
+    apiLevel: 34,
+    buildId: 'UP1A.231005.007',
+    screenWidth: 1080,
+    screenHeight: 2340,
+  }),
+]);
+
+function pickAndroidDevicePreset(seed: string): AndroidDevicePreset {
+  const digest = createHash('sha256').update(`weq-android-identity:v1:${seed}`).digest();
+  const index = digest.readUInt32BE(0) % ANDROID_DEVICE_POOL.length;
+  return ANDROID_DEVICE_POOL[index]!;
+}
+
+function normalizeAndroidToken(raw: string | undefined, fallback: string, label: string): string {
+  if (raw === undefined) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || TOKEN_UNSAFE_RE.test(trimmed)) {
+    throw new RangeError(`${label} 不能为空且不得包含空白或控制字符`);
+  }
+  return trimmed;
+}
+
+function normalizeAndroidModel(raw: string | undefined, fallback: string, label: string): string {
+  if (raw === undefined) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed || ANDROID_MODEL_UNSAFE_RE.test(trimmed)) {
+    throw new RangeError(`${label} 不能为空且不得包含括号、分号或控制字符`);
+  }
+  return trimmed;
+}
+
+function normalizePositiveInt(raw: number | undefined, fallback: number, label: string): number {
+  if (raw === undefined) return fallback;
+  if (!Number.isSafeInteger(raw) || raw <= 0) {
+    throw new RangeError(`${label} 必须是正整数`);
+  }
+  return raw;
+}
+
+function inferAndroidApiLevel(androidVersion: string, fallback: number): number {
+  const major = Number.parseInt(androidVersion, 10);
+  if (major === 12) return 31;
+  if (major === 13) return 33;
+  if (major === 14) return 34;
+  if (major === 15) return 35;
+  return fallback;
+}
+
+function formatAndroidDalvikUa(params: {
+  androidVersion: string;
+  model: string;
+  buildId: string;
+  qqQua: string;
+  qqFullVersion: string;
+  netType: string;
+  qqAppId: string;
+  screenWidth: number;
+}): string {
+  return (
+    `Dalvik/2.1.0 (Linux; U; Android ${params.androidVersion}; ${params.model} Build/${params.buildId}) ` +
+    `V1_AND_SQ_${params.qqQua} QQ/${params.qqFullVersion} NetType/${params.netType} WebP/0.4.1 ` +
+    `AppId/${params.qqAppId} Pixel/${params.screenWidth} StatusBarHeight/95 SimpleUISwitch/0 ` +
+    `QQTheme/1000 QQExt/0 StudyMode/0 CurrentMode/0 CurrentFontScale/1.0 ` +
+    `GlobalDensityScale/0.9818182 AllowLandscape/false InMagicWin/0`
+  );
+}
+
+function formatAndroidWebviewUa(params: {
+  androidVersion: string;
+  model: string;
+  buildId: string;
+  chromeVersion: string;
+  tbsVersion: string;
+  qqQua: string;
+  qqFullVersion: string;
+  netType: string;
+  qqAppId: string;
+  screenWidth: number;
+}): string {
+  return (
+    `Mozilla/5.0 (Linux; Android ${params.androidVersion}; ${params.model} Build/${params.buildId}; wv) ` +
+    `AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/${params.chromeVersion} ` +
+    `MQQBrowser/6.2 TBS/${params.tbsVersion} Mobile Safari/537.36 ` +
+    `V1_AND_SQ_${params.qqQua} QQ/${params.qqFullVersion} NetType/${params.netType} WebP/0.3.0 ` +
+    `AppId/${params.qqAppId} Pixel/${params.screenWidth} StatusBarHeight/95 SimpleUISwitch/0 ` +
+    `QQTheme/1000 QQExt/0 StudyMode/0 CurrentMode/0 CurrentFontScale/1.0 ` +
+    `GlobalDensityScale/0.9818182 AllowLandscape/false InMagicWin/0`
+  );
+}
+
+/** 构造一份不可变的单源手 Q Android 兼容身份画像。 */
+export function createAndroidIdentityProfile(
+  options: AndroidIdentityOptions = {},
+): AndroidIdentityProfile {
+  const seed = options.seed?.trim() || DEFAULT_ANDROID_SEED;
+  const preset = pickAndroidDevicePreset(seed);
+
+  const model = normalizeAndroidModel(options.model, preset.model, 'model');
+  const manufacturer = normalizeAndroidModel(
+    options.manufacturer,
+    preset.manufacturer,
+    'manufacturer',
+  );
+  const androidVersion = normalizeAndroidToken(
+    options.androidVersion,
+    preset.androidVersion,
+    'androidVersion',
+  );
+  const inferredApiLevel =
+    options.androidVersion !== undefined
+      ? inferAndroidApiLevel(androidVersion, preset.apiLevel)
+      : preset.apiLevel;
+  const apiLevel = normalizePositiveInt(options.apiLevel, inferredApiLevel, 'apiLevel');
+  const buildId = normalizeAndroidToken(options.buildId, preset.buildId, 'buildId');
+  const screenWidth = normalizePositiveInt(options.screenWidth, preset.screenWidth, 'screenWidth');
+  const screenHeight = normalizePositiveInt(
+    options.screenHeight,
+    preset.screenHeight,
+    'screenHeight',
+  );
+
+  const qqVersion = normalizeAndroidToken(
+    options.qqVersion,
+    DEFAULT_ANDROID_QQ_VERSION,
+    'qqVersion',
+  );
+  const defaultFullVersion =
+    qqVersion === DEFAULT_ANDROID_QQ_VERSION ? DEFAULT_ANDROID_QQ_FULL_VERSION : `${qqVersion}.0`;
+  const defaultQua =
+    qqVersion === DEFAULT_ANDROID_QQ_VERSION ? DEFAULT_ANDROID_QQ_QUA : `${qqVersion}_0_YYB_D`;
+  const qqFullVersion = normalizeAndroidToken(
+    options.qqFullVersion,
+    defaultFullVersion,
+    'qqFullVersion',
+  );
+  const qqQua = normalizeAndroidToken(options.qqQua, defaultQua, 'qqQua');
+  const qqAppId = normalizeAndroidToken(options.qqAppId, DEFAULT_ANDROID_QQ_APP_ID, 'qqAppId');
+  const chromeVersion = normalizeChromeVersion(
+    options.chromeVersion ?? DEFAULT_ANDROID_CHROME_VERSION,
+  ).full;
+  const tbsVersion = normalizeAndroidToken(
+    options.tbsVersion,
+    DEFAULT_ANDROID_TBS_VERSION,
+    'tbsVersion',
+  );
+  const netType = normalizeAndroidToken(options.netType, DEFAULT_ANDROID_NET_TYPE, 'netType');
+
+  const dalvikUa = formatAndroidDalvikUa({
+    androidVersion,
+    model,
+    buildId,
+    qqQua,
+    qqFullVersion,
+    netType,
+    qqAppId,
+    screenWidth,
+  });
+  const webviewUa = formatAndroidWebviewUa({
+    androidVersion,
+    model,
+    buildId,
+    chromeVersion,
+    tbsVersion,
+    qqQua,
+    qqFullVersion,
+    netType,
+    qqAppId,
+    screenWidth,
+  });
+
+  const profile: AndroidIdentityProfile = {
+    seed,
+    model,
+    manufacturer,
+    androidVersion,
+    apiLevel,
+    buildId,
+    screenWidth,
+    screenHeight,
+    qqVersion,
+    qqFullVersion,
+    qqQua,
+    qqAppId,
+    chromeVersion,
+    tbsVersion,
+    netType,
+    dalvikUa,
+    webviewUa,
+    buildDalvikUa(override?: AndroidDalvikUaOverride): string {
+      if (!override) return dalvikUa;
+      return formatAndroidDalvikUa({
+        androidVersion,
+        model,
+        buildId,
+        qqQua: normalizeAndroidToken(override.qqQua, qqQua, 'qqQua'),
+        qqFullVersion: normalizeAndroidToken(
+          override.qqFullVersion,
+          qqFullVersion,
+          'qqFullVersion',
+        ),
+        netType: normalizeAndroidToken(override.netType, netType, 'netType'),
+        qqAppId: normalizeAndroidToken(override.qqAppId, qqAppId, 'qqAppId'),
+        screenWidth,
+      });
+    },
+    deviceInfo(deviceId: string): string {
+      return [
+        `i=${deviceId}`,
+        `imsi=${deviceId}`,
+        'mac=02:00:00:00:00:00',
+        `m=${model}`,
+        `o=${androidVersion}`,
+        `a=${apiLevel}`,
+        'sd=0',
+        'c64=1',
+        'sc=1',
+        `p=${screenWidth}*${screenHeight}`,
+        `aid=${deviceId}`,
+        `f=${manufacturer}`,
+        'mm=7213',
+        'cf=1762',
+        'cc=8',
+        `qimei=${deviceId}`,
+        `qimei36=${deviceId}`,
+        'sharpP=1',
+        `n=${netType.toLowerCase()}`,
+        'support_xsj_live=true',
+        'client_mod=default',
+      ].join('&');
+    },
+  };
+
+  return Object.freeze(profile);
+}
+
+let customDefaultAndroidIdentity: AndroidIdentityProfile | null = null;
+let fallbackAndroidIdentity: AndroidIdentityProfile | null = null;
+
+/**
+ * 获取当前进程默认的手 Q Android 兼容身份画像。
+ *
+ * 宿主可在账号打开/切换时通过 {@link bindDefaultAndroidIdentity} 或
+ * {@link setDefaultAndroidIdentity} 按账号 UIN 绑定，保证单账号稳定不漂移、不同账号不撞机。
+ */
+export function getDefaultAndroidIdentity(): AndroidIdentityProfile {
+  if (customDefaultAndroidIdentity) return customDefaultAndroidIdentity;
+  if (!fallbackAndroidIdentity) {
+    fallbackAndroidIdentity = createAndroidIdentityProfile();
+  }
+  return fallbackAndroidIdentity;
+}
+
+/** 设置或清除（传 `null`）当前进程默认的手 Q Android 兼容身份画像。 */
+export function setDefaultAndroidIdentity(profile: AndroidIdentityProfile | null): void {
+  customDefaultAndroidIdentity = profile;
+}
+
+/**
+ * 按账号稳定种子（如 UIN）派生并绑定默认手 Q Android 兼容画像。
+ * 传 `null` / `undefined` / 空串时清除自定义绑定并回退至默认画像。
+ */
+export function bindDefaultAndroidIdentity(
+  seed: string | number | null | undefined,
+): AndroidIdentityProfile {
+  const normalized = seed === null || seed === undefined ? '' : String(seed).trim();
+  if (!normalized) {
+    setDefaultAndroidIdentity(null);
+    return getDefaultAndroidIdentity();
+  }
+  const profile = createAndroidIdentityProfile({ seed: normalized });
+  setDefaultAndroidIdentity(profile);
+  return profile;
 }

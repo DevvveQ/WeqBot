@@ -9,6 +9,7 @@
  * 请求/响应都是 JSON，复用公共有界 HTTP 层并显式覆盖 content-type。
  */
 
+import { getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, type WebCredential } from './credential';
 import { dressKind } from './dress-kind';
 import { WEB_READ_RETRY, webRequestJson } from './http';
@@ -47,10 +48,6 @@ const QUERY_APP_IDS = [3, 2, 4, 8, 5, 15, 23, 26, 37, 17, 22, 352, 20];
 
 /** 来电（通话背景 + 铃声）。 */
 const CALL_BG = 17;
-
-/** 手 Q Android 的 UA(照 HAR;这个端点认 Dalvik UA,不是 webview UA)。 */
-const DRESS_UA =
-  'Dalvik/2.1.0 (Linux; U; Android 13; 2109119BC Build/TKQ1.221114.001) V1_AND_SQ_9.3.25_15220_YYB_D QQ/9.3.25.38950 NetType/4G WebP/0.4.1 AppId/537375289';
 
 interface RawUsingItem {
   appId?: number;
@@ -108,16 +105,17 @@ function chatBgHdUrl(img: string): string | undefined {
  *  - 挂件(4)的 newPreview1.png 本身就是 APNG(实测 34 帧),浏览器直接会动,无需另取。
  */
 export async function getSelfDress(cred: WebCredential): Promise<SelfDress> {
+  const identity = getDefaultAndroidIdentity();
   const data = await webRequestJson<RawResponse>(`${ENDPOINT}?g_tk=${computeBkn(cred.pskey)}`, {
     method: 'POST',
     cookie: cookieHeader(cred),
     headers: {
       'Content-Type': 'application/json',
-      'User-Agent': DRESS_UA,
+      'User-Agent': identity.dalvikUa,
       Referer: 'https://zb.vip.qq.com/kuikly/category/3760',
     },
     body: JSON.stringify({
-      req: { appIds: QUERY_APP_IDS, loginInfo: { opplat: 2, qqVer: '9.3.25' } },
+      req: { appIds: QUERY_APP_IDS, loginInfo: { opplat: 2, qqVer: identity.qqVersion } },
       options: {
         context: { businessType: 'qqgxh' },
         naming: { namespace: 'Production', env: 'formal' },

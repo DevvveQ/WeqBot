@@ -14,6 +14,7 @@
  *  - 其余类别(挂件/名片/来电/彩色屏保/头像双击动作/输入状态…)回的是真值。
  */
 
+import { getDefaultAndroidIdentity } from './client-identity';
 import { cookieHeader, type WebCredential } from './credential';
 import { dressKind } from './dress-kind';
 import { WEB_READ_RETRY, webRequestText } from './http';
@@ -60,10 +61,6 @@ const UNRESOLVABLE_APPS = new Set([2, 5, 23]);
  */
 const TRACE_DETAIL =
   'base64-eyJhcHBpZCI6InRvYWlvIiwicGFnZV9pZCI6IjM3IiwiaXRlbV9pZCI6IiIsIml0ZW1fdHlwZSI6%0AIiJ9%0A';
-
-/** aio webview 的移动端 UA(照 HAR;桌面 UA 可能返回不同壳)。 */
-const DRESS_UA =
-  'Mozilla/5.0 (Linux; Android 13; 2109119BC Build/TKQ1.221114.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/121.0.6167.71 MQQBrowser/6.2 TBS/047925 Mobile Safari/537.36 V1_AND_SQ_9.2.66_13188_YYB_D QQ/9.2.66.33870 NetType/WIFI WebP/0.3.0 AppId/537339358';
 
 interface RawDressItem {
   appId?: number;
@@ -164,7 +161,7 @@ export async function getFriendDress(
     method: 'GET',
     cookie: cookieHeader(cred),
     headers: {
-      'User-Agent': DRESS_UA,
+      'User-Agent': getDefaultAndroidIdentity().webviewUa,
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'zh-CN,zh;q=0.9',
     },

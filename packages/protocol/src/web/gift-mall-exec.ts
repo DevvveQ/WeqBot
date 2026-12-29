@@ -10,6 +10,7 @@
  * `p_skey` 算 `g_tk`，所以凭据来源固定 `vip.qq.com` 域。
  */
 
+import { getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import {
   GIFT_MALL_ENDPOINTS,
@@ -42,12 +43,6 @@ const BUY_HOST = 'https://act.qzone.qq.com';
 const HOST = 'https://club.vip.qq.com';
 const AUTH_CODES = new Set([-3000, -10000]);
 const REFERER = 'https://club.vip.qq.com/kuikly/vas_qqvip_gift_shop/2630';
-/**
- * 商城的 UA 必须与客户端一致：它是 Kuikly 页面，服务端按 UA 分派。
- * 与 WeQ 保持逐字相同（抓包来源），不要"优化"成通用浏览器 UA。
- */
-const GIFT_MALL_UA =
-  'Dalvik/2.1.0 (Linux; U; Android 13; 2109119BC Build/TKQ1.221114.001) V1_AND_SQ_9.3.75_16580_YYB_D QQ/9.3.75.42350 NetType/4G WebP/0.4.1 AppId/537397776 Pixel/1080 StatusBarHeight/95 SimpleUISwitch/0 QQTheme/1000 QQExt/0 StudyMode/0 CurrentMode/0 CurrentFontScale/1.0 GlobalDensityScale/0.9818182 AllowLandscape/false InMagicWin/0';
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -75,7 +70,7 @@ async function postGiftMall<T>(cred: WebCredential, endpoint: string, body: unkn
       cookie: cookieHeader(cred),
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': GIFT_MALL_UA,
+        'User-Agent': getDefaultAndroidIdentity().dalvikUa,
         Referer: REFERER,
       },
       body: JSON.stringify(body),
@@ -230,7 +225,7 @@ export async function submitGiftMallBuyItem(
       cookie: cookieHeader(cred),
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': GIFT_MALL_UA,
+        'User-Agent': getDefaultAndroidIdentity().dalvikUa,
       },
       body: JSON.stringify(request),
     });

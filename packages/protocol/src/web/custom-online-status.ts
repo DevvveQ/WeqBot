@@ -7,6 +7,7 @@
  * 写操作不自动重试：服务端已受理后重放可能重复修改账号展示。
  */
 
+import { type AndroidIdentityProfile, getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { webRequestJson, WebRequestError } from './http';
 
@@ -15,8 +16,6 @@ const ENDPOINT = '/srf-cgi-node';
 const SERVICES_NAME = 'VIP.CustomOnlineStatusServer.CustomOnlineStatusObj';
 const CMD = 'SetCustomOnlineStatus';
 const REFERER = 'https://club.vip.qq.com/onlinestatus/set';
-const UA =
-  'Mozilla/5.0 (Linux; Android 13; 2109119BC Build/TKQ1.221114.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/121.0.6167.71 MQQBrowser/6.2 TBS/047941 Mobile Safari/537.36 V1_AND_SQ_9.3.75_16580_YYB_D QQ/9.3.75.42350 NetType/4G WebP/0.3.0 AppId/537397776 Pixel/1080 StatusBarHeight/95 SimpleUISwitch/0 QQTheme/1000 QQExt/0 StudyMode/0 CurrentMode/0 CurrentFontScale/1.0 GlobalDensityScale/0.9818182 AllowLandscape/false InMagicWin/0';
 const AUTH_CODES = new Set([-3000, -10000]);
 
 /** 与前端输入框保持一致的长度上限。 */
@@ -56,32 +55,6 @@ export function deviceIdForUin(uin: string): string {
   return parts.join('');
 }
 
-function deviceInfo(deviceId: string): string {
-  return [
-    `i=${deviceId}`,
-    `imsi=${deviceId}`,
-    'mac=02:00:00:00:00:00',
-    'm=2109119BC',
-    'o=13',
-    'a=33',
-    'sd=0',
-    'c64=1',
-    'sc=1',
-    'p=1080*2261',
-    `aid=${deviceId}`,
-    'f=Xiaomi',
-    'mm=7213',
-    'cf=1762',
-    'cc=8',
-    `qimei=${deviceId}`,
-    `qimei36=${deviceId}`,
-    'sharpP=1',
-    'n=4g',
-    'support_xsj_live=true',
-    'client_mod=default',
-  ].join('&');
-}
-
 export function normalizeDeviceName(value: string, label = '自定义描述'): string {
   const name = value.trim();
   if (!name) throw new Error(`${label}不能为空。`);
@@ -96,6 +69,7 @@ export function buildSetCustomDeviceNameRequest(
   cred: WebCredential,
   params: SetCustomDeviceNameParams,
   now = Date.now(),
+  identity: AndroidIdentityProfile = getDefaultAndroidIdentity(),
 ): { url: string; body: Record<string, unknown> } {
   const uin = params.uin.trim();
   if (!/^[1-9]\d{4,19}$/.test(uin)) throw new Error('QQ 号不合法。');
@@ -118,10 +92,10 @@ export function buildSetCustomDeviceNameRequest(
         {
           iAppType: 3,
           sIMei: deviceId,
-          sModel: '2109119BC',
-          sDeviceInfo: deviceInfo(deviceId),
-          sVer: '9.3.75',
-          sManu: 'Xiaomi',
+          sModel: identity.model,
+          sDeviceInfo: identity.deviceInfo(deviceId),
+          sVer: identity.qqVersion,
+          sManu: identity.manufacturer,
           lUin: Number(uin),
           bShowInfo: true,
           sDesc: description,
@@ -139,8 +113,8 @@ function checkResult(code: unknown, message: unknown) {
   }
   if (value === 0) return;
   const reason = typeof message === 'string' ? message.trim() : '';
-  const detail = reason || '设备设置失败（' + value + '）';
-  if (AUTH_CODES.has(value)) throw new WebAuthError('登录态失效：' + detail, value);
+  const detail = reason || `设备设置失败（${value}）`;
+  if (AUTH_CODES.has(value)) throw new WebAuthError(`登录态失效：${detail}`, value);
   throw new Error(detail);
 }
 
@@ -157,7 +131,8 @@ export async function setCustomDeviceName(
   cred: WebCredential,
   params: SetCustomDeviceNameParams,
 ): Promise<void> {
-  const { url, body } = buildSetCustomDeviceNameRequest(cred, params);
+  const identity = getDefaultAndroidIdentity();
+  const { url, body } = buildSetCustomDeviceNameRequest(cred, params, Date.now(), identity);
   let response: unknown;
   try {
     response = await webRequestJson<unknown>(url, {
@@ -168,7 +143,7 @@ export async function setCustomDeviceName(
         'Content-Type': 'application/json',
         Origin: HOST,
         Referer: REFERER,
-        'User-Agent': UA,
+        'User-Agent': identity.webviewUa,
       },
       body: JSON.stringify(body),
       maxResponseBytes: 64 * 1024,

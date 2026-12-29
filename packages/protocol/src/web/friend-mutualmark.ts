@@ -14,6 +14,7 @@
  * withRetry 换票重试;其余(无权限/参数错)照常抛 Error。
  */
 
+import { getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestJson } from './http';
 
@@ -101,14 +102,6 @@ export interface FriendMutualMark {
 
 /** 判定「票据不对」的错误码 —— 与群相册/qzone 同一套判据。 */
 const AUTH_CODES = new Set([-3000, -10000]);
-
-/** 手 Q Android webview 的 UA(照 task.har;桌面 UA 可能返回不同壳)。 */
-const TI_UA =
-  'Mozilla/5.0 (Linux; Android 13; 2109119BC Build/TKQ1.221114.001; wv) AppleWebKit/537.36 ' +
-  '(KHTML, like Gecko) Version/4.0 Chrome/150.0.7871.181 Mobile Safari/537.36 ' +
-  'V1_AND_SQ_9.2.95_14200_YYB_D QQ/9.2.95.36400 NetType/WIFI WebP/0.4.1 AppId/537357472 ' +
-  'Pixel/1080 StatusBarHeight/95 SimpleUISwitch/0 QQTheme/1000 QQExt/0 StudyMode/0 ' +
-  'CurrentMode/0 CurrentFontScale/1.0 GlobalDensityScale/0.9818182 AllowLandscape/false InMagicWin/0';
 
 const ENDPOINT = 'https://ti.qq.com/interactive_new/cgi-bin/friends_mutualmark/aggregate/home/get';
 
@@ -265,9 +258,10 @@ export async function getFriendMutualMark(
   cred: WebCredential,
   targetUin: string,
 ): Promise<FriendMutualMark> {
+  const identity = getDefaultAndroidIdentity();
   const params = new URLSearchParams({
     frd_uin: targetUin,
-    version: '9.2.95',
+    version: identity.qqVersion,
     // bkn 由 skey 算(实测 p_skey 不对)。
     bkn: String(computeBkn(cred.skey)),
   });
@@ -277,7 +271,7 @@ export async function getFriendMutualMark(
     method: 'GET',
     cookie: cookieHeader(cred),
     headers: {
-      'User-Agent': TI_UA,
+      'User-Agent': identity.webviewUa,
       Accept: 'application/json; charset=utf-8',
       'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
       'X-Requested-With': 'com.tencent.mobileqq',

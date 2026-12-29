@@ -24,16 +24,13 @@
  * 的老字体),原本也用不上。
  */
 
+import { type AndroidIdentityProfile, getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestJson } from './http';
 
 const HOST = 'https://zb.vip.qq.com/trpc-proxy/qqva';
 const RANK_ENDPOINT = `${HOST}/qc_submall_server/qc_submall_server/GetItemLikeRank`;
 const SEARCH_ENDPOINT = `${HOST}/qc_search_server/personalize_search/gxhCommSearchV2`;
-
-/** 手 Q Android 的 UA。与 self_dress 同一个 —— 这些端点认 Dalvik UA。 */
-const DRESS_UA =
-  'Dalvik/2.1.0 (Linux; U; Android 13; 2109119BC Build/TKQ1.221114.001) V1_AND_SQ_9.3.25_15220_YYB_D QQ/9.3.25.38950 NetType/4G WebP/0.4.1 AppId/537375289';
 
 /** 所有 trpc-proxy 端点共用的 options 包。 */
 const TRPC_OPTIONS = {
@@ -175,13 +172,14 @@ async function postTrpc(
   endpoint: string,
   cred: WebCredential,
   req: Record<string, unknown>,
+  identity: AndroidIdentityProfile = getDefaultAndroidIdentity(),
 ): Promise<RawResponse> {
   const data = await webRequestJson<RawResponse>(`${endpoint}?g_tk=${computeBkn(cred.pskey)}`, {
     method: 'POST',
     cookie: cookieHeader(cred),
     headers: {
       'Content-Type': 'application/json',
-      'User-Agent': DRESS_UA,
+      'User-Agent': identity.dalvikUa,
       Referer: 'https://zb.vip.qq.com/kuikly/category/3760',
     },
     body: JSON.stringify({ req, options: TRPC_OPTIONS }),
@@ -217,15 +215,27 @@ export async function searchDress(
   cred: WebCredential,
   opts: { appId: DressAppId; keyword: string; pageIndex?: number; pageSize?: number },
 ): Promise<{ items: DressMallItem[]; total: number }> {
-  const data = await postTrpc(SEARCH_ENDPOINT, cred, {
-    itemClass: opts.appId,
-    searchKey: opts.keyword,
-    writeHistoryFlag: 1,
-    pageIndex: opts.pageIndex ?? 0,
-    pageItemNUm: opts.pageSize ?? 40,
-    platform: 2,
-    stLogin: { iKeyType: 1, iOpplat: 2, sClientIp: '', sClientVer: '9.3.25', sSKey: 'string' },
-  });
+  const identity = getDefaultAndroidIdentity();
+  const data = await postTrpc(
+    SEARCH_ENDPOINT,
+    cred,
+    {
+      itemClass: opts.appId,
+      searchKey: opts.keyword,
+      writeHistoryFlag: 1,
+      pageIndex: opts.pageIndex ?? 0,
+      pageItemNUm: opts.pageSize ?? 40,
+      platform: 2,
+      stLogin: {
+        iKeyType: 1,
+        iOpplat: 2,
+        sClientIp: '',
+        sClientVer: identity.qqVersion,
+        sSKey: 'string',
+      },
+    },
+    identity,
+  );
   return {
     items: normalizeMallItems(data),
     total: Number(data.response?.displayNum ?? 0),

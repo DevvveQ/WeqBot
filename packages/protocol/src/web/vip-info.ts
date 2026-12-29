@@ -39,6 +39,7 @@ export interface VipInfo {
   fetchedAt: number;
 }
 
+import { getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestJson } from './http';
 
@@ -46,10 +47,6 @@ const ENDPOINT = 'https://club.vip.qq.com/qqvip/api/medal/home/queryUserInfo';
 
 /** 票据失效应换票重试的码（与群相册/空间同一套判据）。 */
 const AUTH_CODES = new Set([-3000, -10000]);
-
-/** 手 Q Android 的 UA（照 HAR；这个端点认 webview UA）。 */
-const VIP_UA =
-  'Mozilla/5.0 (Linux; Android 13; 2109119BC Build/TKQ1.221114.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/121.0.6167.71 MQQBrowser/6.2 TBS/047925 Mobile Safari/537.36 V1_AND_SQ_9.2.85_13860_YYB_D QQ/9.2.85.35550 NetType/4G WebP/0.3.0 AppId/537351308 Pixel/1080 StatusBarHeight/95';
 
 /** 会员页；HAR 里还带一串 trace 参数，实测不带也能过，故只留页面本身。 */
 const REFERER = 'https://club.vip.qq.com/qqvip/medal/my';
@@ -149,7 +146,7 @@ export async function fetchVipInfo(cred: WebCredential, now = Date.now()): Promi
     method: 'GET',
     cookie: cookieHeader(cred),
     headers: {
-      'User-Agent': VIP_UA,
+      'User-Agent': getDefaultAndroidIdentity().webviewUa,
       Accept: 'application/json; charset=utf-8',
       'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
       'X-Requested-With': 'com.tencent.mobileqq',

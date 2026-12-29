@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {
+  createAndroidIdentityProfile,
+  getDefaultAndroidIdentity,
+  setDefaultAndroidIdentity,
+} from '../src/web/client-identity';
 import { computeBkn, WebAuthError, type WebCredential } from '../src/web/credential';
 import {
   buildSetCustomDeviceNameRequest,
@@ -7,6 +12,7 @@ import {
   deviceIdForUin,
   normalizeDeviceName,
   parseSetCustomDeviceNameResponse,
+  setCustomDeviceName,
 } from '../src/web/custom-online-status';
 
 const cred: WebCredential = { uin: '10001', skey: 'synthetic-skey', pskey: 'synthetic-pskey' };
@@ -44,7 +50,53 @@ test('自定义设备名称请求使用 vip.qq.com 的 p_skey 计算 g_tk', () =
   assert.equal(args.sDesc, '喵喵喵');
   assert.equal(args.sModelShow, 'iPhone 15 Pro');
   assert.equal(args.sIMei, deviceIdForUin('10001'));
+  const active = getDefaultAndroidIdentity();
+  assert.equal(args.sModel, active.model);
+  assert.equal(args.sManu, active.manufacturer);
+  assert.equal(args.sVer, active.qqVersion);
   assert.match(String(args.sDeviceInfo), /^i=[0-9a-f]{32}&/);
+  assert.ok(String(args.sDeviceInfo).includes(`m=${active.model}&o=${active.androidVersion}&`));
+  assert.doesNotMatch(String(args.sDeviceInfo), /2109119BC/);
+});
+
+test('自定义设备名称的 sModel、sManu、sDeviceInfo 与 WebView UA 均与单源 Android 画像同步', async (t) => {
+  const custom = createAndroidIdentityProfile({
+    model: 'PJD110',
+    manufacturer: 'OnePlus',
+    androidVersion: '14',
+    buildId: 'UKQ1.230924.001',
+    screenWidth: 1440,
+    screenHeight: 3168,
+  });
+  let capturedUa = '';
+  let capturedBody: { args: Array<Record<string, unknown>> } | null = null;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
+    capturedUa = new Headers(init?.headers).get('user-agent') ?? '';
+    capturedBody = JSON.parse(String(init?.body)) as { args: Array<Record<string, unknown>> };
+    return Response.json({ ret: 0, data: { rsp: { iRet: 0, sMsg: '' } } });
+  });
+
+  try {
+    setDefaultAndroidIdentity(custom);
+    await setCustomDeviceName(cred, {
+      uin: '10001',
+      description: '学习中',
+      modelShow: 'OnePlus 12',
+    });
+  } finally {
+    setDefaultAndroidIdentity(null);
+  }
+
+  assert.equal(capturedUa, custom.webviewUa);
+  assert.ok(capturedUa.includes('Android 14; PJD110 Build/UKQ1.230924.001; wv'));
+  const arg = capturedBody!.args[0]!;
+  assert.equal(arg.sModel, 'PJD110');
+  assert.equal(arg.sManu, 'OnePlus');
+  assert.equal(arg.sVer, custom.qqVersion);
+  assert.equal(arg.sDeviceInfo, custom.deviceInfo(deviceIdForUin('10001')));
+  assert.ok(String(arg.sDeviceInfo).includes('m=PJD110&o=14&a=34'));
+  assert.ok(String(arg.sDeviceInfo).includes('p=1440*3168'));
+  assert.ok(String(arg.sDeviceInfo).includes('f=OnePlus'));
 });
 
 test('设备名称做长度校验，空名称与超长名称拒绝', () => {
