@@ -45,7 +45,7 @@ async function request<T>(cred: WebCredential, friend: string, op: Operation, bo
     retry: op === 'catalog' || op === '0xdd3' ? WEB_READ_RETRY : undefined,
   });
   if (op === 'catalog' ? data.retCode !== 0 : data.ErrorCode !== 0 || data.ActionStatus !== 'OK') {
-    const message = data.ErrorInfo || data.error || '幸运词请求失败，请刷新后核对';
+    const message = data.ErrorInfo || data.error || '幸运字符请求失败，请刷新后核对';
     const kind = isLuckyWordDailyLimitMessage(message) ? 'daily-limit' : undefined;
     throw new FriendLuckyWordError(
       kind === 'daily-limit' ? LUCKY_WORD_DAILY_LIMIT_MESSAGE : message,
@@ -116,7 +116,7 @@ export async function fetchFriendLuckyWords(cred: WebCredential, friend: string)
     const info = data.rpt_msg_get_specialwordlist_rsp?.find(
       (row) => String(row.uint64_frd_uin) === friend,
     )?.msg_specialword_frdInfo;
-    if (!info) throw new Error('未返回该好友的幸运词库');
+    if (!info) throw new Error('未返回该好友的幸运字符库');
     first ??= info;
     for (const raw of info.rpt_msg_specialword_cardInfo ?? []) {
       const card = cardInfo(raw);
@@ -143,11 +143,11 @@ export async function fetchFriendLuckyWords(cred: WebCredential, friend: string)
     if (next <= start) break;
     start = next;
   }
-  throw new Error('幸运词库分页异常，请刷新');
+  throw new Error('幸运字符库分页异常，请刷新');
 }
 
 export async function equipFriendLuckyWord(cred: WebCredential, friend: string, id: string) {
-  if (!/^\d{1,12}$/.test(id)) throw new Error('幸运词编号无效');
+  if (!/^\d{1,12}$/.test(id)) throw new Error('幸运字符编号无效');
   await request(cred, friend, '0xdd1', {
     uin: Number(cred.uin),
     frd_uin: Number(friend),
@@ -202,7 +202,7 @@ export async function fetchFriendLuckyWordCatalog(cred: WebCredential, friend: s
       naming: { namespace: 'Production', env: 'formal' },
     },
   });
-  if (!data.response) throw new Error('未返回幸运词图鉴');
+  if (!data.response) throw new Error('未返回幸运字符图鉴');
   return (data.response.modData ?? []).map((m) => ({
     id: m.cname,
     title: m.extModParams?.actname || m.cname,

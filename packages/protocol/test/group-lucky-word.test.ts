@@ -1,5 +1,5 @@
 /**
- * 群幸运字符（幸运词）cgi 的形状校验。
+ * 群幸运字符 cgi 的形状校验。
  *
  * 抓包样本来自 QQ 9.3.75 的群幸运字符页；这里只断言请求体 / 映射 / 错误分类，
  * 真机验收仍需桌面端连 QQ。
@@ -158,7 +158,7 @@ test('业务错误码透出文案；票据失效仍是 WebAuthError', async () =
   );
 });
 
-test('群尚未抽到幸运词时缺省词表，返回空列表并结束分页', async () => {
+test('群尚未抽到幸运字符时缺省列表，返回空列表并结束分页', async () => {
   const calls = transport([
     { retcode: 0, data: { is_lucky_word_closed: false, member_privilege: 1, next_pos: 20 } },
   ]);
@@ -173,12 +173,12 @@ test('群尚未抽到幸运词时缺省词表，返回空列表并结束分页',
   });
 });
 
-test('缺少数据或词表格式异常仍报错', async () => {
+test('缺少数据或列表格式异常仍报错', async () => {
   transport([{ retcode: 0 }]);
   await assert.rejects(() => fetchGroupLuckyWordList(cred, { groupCode: '839351743' }), /缺少数据/);
 
   transport([{ retcode: 0, data: { word_list: {} } }]);
-  await assert.rejects(() => fetchGroupLuckyWordList(cred, { groupCode: '10001' }), /词表格式异常/);
+  await assert.rejects(() => fetchGroupLuckyWordList(cred, { groupCode: '10001' }), /列表格式异常/);
 });
 
 test('切换与启用只发一次，字段与抓包一致', async () => {

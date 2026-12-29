@@ -1,14 +1,14 @@
 /**
- * 群幸运字符（幸运词）— `qun.qq.com/cgi-bin/group_lucky_word/*`。
+ * 群幸运字符 — `qun.qq.com/cgi-bin/group_lucky_word/*`。
  *
  * 四个 cgi：
- *   - `word_list`  分页读取群内已抽取的幸运词，带当前装备词与点亮进度；
- *   - `equip`      把某个已抽取的幸运词设为群默认；
- *   - `draw_lottery` 抽取一个新的幸运词；
- *   - `setting`    启用 / 关闭群幸运词功能（`cmd` 1 / 0）。
+ *   - `word_list`  分页读取群内已抽取的幸运字符，带当前默认字符与点亮进度；
+ *   - `equip`      把某个已抽取的幸运字符设为群默认；
+ *   - `draw_lottery` 抽取一个新的幸运字符；
+ *   - `setting`    启用 / 关闭群幸运字符功能（`cmd` 1 / 0）。
  *
  * 认证：`bkn = bkn(skey)`（URL 查询参数），cookie 用 `qun.qq.com` 的全量 jar。
- * `word_list` 在功能未开启时不返回词表，只回 `is_lucky_word_closed: true` 与
+ * `word_list` 在功能未开启时不返回列表，只回 `is_lucky_word_closed: true` 与
  * `member_privilege`，所以「未开启」是正常状态而不是错误。
  *
  * 图片地址规则：`<url_prefix>/<word_id>/pic-<n>.png`，n 从 0（未点亮）到
@@ -19,7 +19,7 @@ import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './cr
 import { WEB_READ_RETRY, webRequestJson } from './http';
 import { isLuckyWordDailyLimitMessage, LUCKY_WORD_DAILY_LIMIT_MESSAGE } from './lucky-word-limit';
 
-/** 幸运词图片 CDN 前缀；回包里的 `url_prefix` 缺失时用它。 */
+/** 幸运字符图片 CDN 前缀；回包里的 `url_prefix` 缺失时用它。 */
 export const GROUP_LUCKY_WORD_IMAGE_PREFIX = 'https://tianquan.gtimg.cn/groupluckyword/item';
 
 /** 群人数档位对应的点亮规则。 */
@@ -34,9 +34,9 @@ export interface GroupLuckyWordLightUpConfig {
   maxChatCountPerDay: number;
 }
 
-/** 幸运词本身（名称 / 含义 / 字符数）。 */
+/** 幸运字符本身（名称 / 含义 / 字符数）。 */
 export interface GroupLuckyWordInfo {
-  /** 幸运词 id，图片路径用它；字符串是服务端的原始形态。 */
+  /** 幸运字符 id，图片路径用它；字符串是服务端的原始形态。 */
   wordId: string;
   /** 字符数；图片索引最大值为它（含 0 是未点亮）。 */
   charCount: number;
@@ -75,7 +75,7 @@ export interface GroupLuckyWordEntry {
   lightUpConfigs: GroupLuckyWordLightUpConfig[];
 }
 
-/** 当前装备（群默认）的幸运词。 */
+/** 当前装备（群默认）的幸运字符。 */
 export interface GroupLuckyWordEquipped extends GroupLuckyWordEntry {
   /** 抽取记录里的成员 QQ 号。 */
   chosenUin: string;
@@ -90,7 +90,7 @@ export interface GroupLuckyWordEquipped extends GroupLuckyWordEntry {
 /**
  * `word_list` 的一页。
  *
- * `closed = true` 表示这个群还没启用幸运词功能；此时 `words` 必然为空，
+ * `closed = true` 表示这个群还没启用幸运字符功能；此时 `words` 必然为空，
  * `equipped` 为 null，但 `memberPrivilege` 仍有值。
  */
 export interface GroupLuckyWordPage {
@@ -319,7 +319,7 @@ export interface FetchGroupLuckyWordListParams {
 }
 
 /**
- * 读取群幸运词列表（含当前默认词与点亮进度）。
+ * 读取群幸运字符列表（含当前默认字符与点亮进度）。
  *
  * 功能未开启时返回 `{ closed: true, words: [] }`，不抛错。
  */
@@ -338,16 +338,16 @@ export async function fetchGroupLuckyWordList(
       limit,
       need_equip_info: true,
     },
-    '读取群幸运词',
+    '读取群幸运字符',
     true,
   );
 
   const data = ret.data;
-  if (!data || typeof data !== 'object') throw new Error('群幸运词响应缺少数据');
+  if (!data || typeof data !== 'object') throw new Error('群幸运字符响应缺少数据');
 
   const equipped = mapGroupLuckyWordEquipped(data.equip_info);
   const closed = data.is_lucky_word_closed === true;
-  // 群还没抽到幸运词时，QQ 会省略 word_list。
+  // 群还没抽到幸运字符时，QQ 会省略 word_list。
   if (closed || data.word_list == null) {
     return {
       equipped,
@@ -358,7 +358,7 @@ export async function fetchGroupLuckyWordList(
     };
   }
 
-  if (!Array.isArray(data.word_list)) throw new Error('群幸运词响应词表格式异常');
+  if (!Array.isArray(data.word_list)) throw new Error('群幸运字符响应列表格式异常');
   return {
     equipped,
     words: data.word_list
@@ -370,24 +370,24 @@ export async function fetchGroupLuckyWordList(
   };
 }
 
-/** 把群默认幸运词切换为已抽取的某个词。写操作，不自动重放。 */
+/** 把群默认幸运字符切换为已抽取的某个字符。写操作，不自动重放。 */
 export async function equipGroupLuckyWord(
   cred: WebCredential,
   groupCode: string,
   wordId: string,
 ): Promise<void> {
   const id = String(wordId ?? '').trim();
-  if (!id) throw new Error('幸运词标识不能为空');
+  if (!id) throw new Error('幸运字符标识不能为空');
   await postLuckyWord(
     cred,
     'equip',
     { group_code: groupCodeValue(groupCode), word_id: id },
-    '切换群幸运词',
+    '切换群幸运字符',
     false,
   );
 }
 
-/** 抽取一个新的群幸运词。写操作，不自动重放。 */
+/** 抽取一个新的群幸运字符。写操作，不自动重放。 */
 export async function drawGroupLuckyWord(
   cred: WebCredential,
   groupCode: string,
@@ -398,7 +398,7 @@ export async function drawGroupLuckyWord(
       cred,
       'draw_lottery',
       { group_code: groupCodeValue(groupCode) },
-      '抽取群幸运词',
+      '抽取群幸运字符',
       false,
     );
   } catch (error) {
@@ -418,7 +418,7 @@ export async function drawGroupLuckyWord(
   };
 }
 
-/** 启用 / 关闭群幸运词功能。写操作，不自动重放。 */
+/** 启用 / 关闭群幸运字符功能。写操作，不自动重放。 */
 export async function setGroupLuckyWordEnabled(
   cred: WebCredential,
   groupCode: string,
@@ -428,7 +428,7 @@ export async function setGroupLuckyWordEnabled(
     cred,
     'setting',
     { group_code: groupCodeValue(groupCode), cmd: enabled ? 1 : 0 },
-    enabled ? '启用群幸运词' : '关闭群幸运词',
+    enabled ? '启用群幸运字符' : '关闭群幸运字符',
     false,
   );
 }
