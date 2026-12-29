@@ -24,12 +24,20 @@ test('已实测的命令不再出现在对应平台的待测清单', () => {
   }
 });
 
-test('Windows / macOS 待测清单已清空，Linux 仅余 0x116d_1 显式标注待补测', () => {
+test('Windows / macOS 仅余 0x5cf_11 待补测，Linux 仅余 0x116d_1 与 0x5cf_11 显式标注待补测', () => {
   for (const platform of ['win32', 'darwin'] as const) {
     assert.deepEqual(
       auditSignRules({ platform }),
-      [],
-      `${platform} 全部命令已实测，待测清单应为空`,
+      [
+        {
+          command: 'OidbSvcTrpcTcp.0x5cf_11',
+          rule: { sign: { linux: false, win32: true, darwin: true } },
+          needsSign: true,
+          evidence: 'inferred',
+          priority: 'inferred',
+        },
+      ],
+      `${platform} 仅 0x5cf_11 尚未实测，应显式保留为 inferred 待测项`,
     );
   }
   assert.deepEqual(
@@ -42,9 +50,31 @@ test('Windows / macOS 待测清单已清空，Linux 仅余 0x116d_1 显式标注
         evidence: 'inferred',
         priority: 'inferred',
       },
+      {
+        command: 'OidbSvcTrpcTcp.0x5cf_11',
+        rule: { sign: { linux: false, win32: true, darwin: true } },
+        needsSign: false,
+        evidence: 'inferred',
+        priority: 'inferred',
+      },
     ],
-    'Linux 仅 0x116d_1 尚未实测，应显式保留为 inferred 待测项',
+    'Linux 仅 0x116d_1 与 0x5cf_11 尚未实测，应显式保留为 inferred 待测项',
   );
+});
+
+test('0x5cf_11 按平台区分签名策略：Windows / macOS 常规签名（mode=3）、Linux 默认不签', () => {
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'win32'), {
+    needSign: true,
+    mode: 3,
+  });
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'darwin'), {
+    needSign: true,
+    mode: 3,
+  });
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'linux'), {
+    needSign: false,
+    mode: 3,
+  });
 });
 
 test('0x116d_1 按平台区分签名策略：Windows 不签、macOS 常规签名（mode=3）、Linux 默认不签', () => {

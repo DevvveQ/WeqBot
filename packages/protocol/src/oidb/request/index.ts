@@ -21,12 +21,16 @@ export type {
   SetGroupRequestParams,
 } from './group-requests';
 export {
+  FetchFriendRequests,
   HandleFriendRequest,
   FetchDoubtFriendRequests,
   RejectDoubtFriendRequest,
   ApproveDoubtFriendRequest,
 } from './friend-requests';
 export type {
+  FriendRequestRecord,
+  FriendRequestPage,
+  FetchFriendRequestsParams,
   HandleFriendRequestParams,
   DoubtFriendRequest,
   FetchDoubtFriendRequestsParams,

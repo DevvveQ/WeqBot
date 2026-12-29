@@ -142,6 +142,10 @@ export const SIGN_RULES = {
   'OidbSvcTrpcTcp.0x8a7_0': { sign: 'none' },
   'OidbSvcTrpcTcp.0x8b7_5': { sign: 'none' },
   'OidbSvcTrpcTcp.0x8fc_2': { sign: 'none' },
+  // 普通好友申请列表拉取 / 清未读：
+  //   - 2026-12-29 静态确认在 macOS QQ 7.0.1-52892 `wrapper.node` 的 `kO3WhiteCmdListKey` 白名单内；
+  //   - Windows / macOS 暂按需常规签名（mode=3）、Linux 暂按不签处理，三端均待真机 probe-sign 实测确认。
+  'OidbSvcTrpcTcp.0x5cf_11': { sign: { linux: false, win32: true, darwin: true } },
   'OidbSvcTrpcTcp.0xb5d_44': { sign: 'none' },
   'OidbSvcTrpcTcp.0xcd4_1': { sign: 'none' }, // 私聊正在输入
   // 桌面 QQ 的完整在线状态查询：2026-12-27 Windows、2026-12-28 macOS 实测签名（sign=28），Linux 沿用不签名。
