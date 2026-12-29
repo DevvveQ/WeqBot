@@ -22,6 +22,7 @@ import type {
   SessionId,
   SessionInfo,
   SessionStatusEvent,
+  SignListScanResult,
   SsoSessionConfig,
   VerifyFileOptions,
 } from './types';
@@ -159,6 +160,8 @@ export interface RawNativeBinding {
     secTokenSource?: string;
   }>;
   warmupSigner?(wrapperPath: string): Promise<{ signCoreRva: number; vmRva: number }>;
+  /** 异步只读扫描命令表；旧产物缺失时宿主回退内置完整表。 */
+  scanSignList?(wrapperPath: string, target: string): Promise<SignListScanResult>;
   /** native 初始化状态：0 成功、-1 过期、-200 损坏、-201 被篡改。 */
   getInitStatus?(): number;
   getBuildInfo?(): NativeBuildInfo;
@@ -438,6 +441,11 @@ export function adaptNativeBinding(raw: RawNativeBinding): NativePort {
   if (raw.warmupSigner) {
     const call = raw.warmupSigner.bind(raw);
     adapted.warmupSigner = (wrapperPath) => call(wrapperPath);
+  }
+
+  if (raw.scanSignList) {
+    const call = raw.scanSignList.bind(raw);
+    adapted.scanSignList = (wrapperPath, target) => call(wrapperPath, target);
   }
 
   if (raw.getBuildInfo) {

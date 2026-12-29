@@ -19,3 +19,17 @@ export {
   type LogRecord,
   type LogSink,
 } from './logger';
+export {
+  hashSignWrapper,
+  SignPolicyRuntime,
+  type ScanSignListFn,
+  type SignPolicyRuntimeOptions,
+  type SignRuntimeBindingData,
+  type SignRuntimeCacheEntry,
+  type SignRuntimeCacheFile,
+  type SignRuntimeCacheProvenance,
+  type SignRuntimeFileStamp,
+  type SignRuntimeLogLevel,
+  type SignRuntimeLogger,
+  type SignRuntimeRefreshOptions,
+} from './sign-policy-runtime';

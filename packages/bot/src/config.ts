@@ -24,6 +24,10 @@ export interface BotConfig {
      */
     wrapperPath?: string;
   };
+  /** 动态签名命令表缓存配置；不传时用 `WEQBOT_CACHE_DIR` 或 `~/.weqbot/cache`。 */
+  signPolicy?: {
+    cacheDir?: string;
+  };
   qq?: {
     /**
      * 账号 `nt_msg.db` 的绝对路径（进程层）。用于 `isQqLoggedIn` 预检：

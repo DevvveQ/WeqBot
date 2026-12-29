@@ -76,6 +76,18 @@ export interface NativeBuildInfo {
   authorizationInterface?: number;
 }
 
+/** 异步签名命令表扫描结果（契约形状与 B / C 对齐；目标校验由协议层完成）。 */
+export interface SignListScanResult {
+  schemaVersion: number;
+  target: string;
+  wrapperSha256: string;
+  mode2: string[];
+  mode3: string[];
+  scannerVersion: string;
+  selfCheck: boolean;
+  elapsedMs: number;
+}
+
 /**
  * 签名器位置信息：QQ 的 `wrapper.node` 与静态扫描出的 RVA。
  *
@@ -435,6 +447,8 @@ export interface NativePort {
    */
   isQqLoggedIn?(dbPath: string): Promise<boolean>;
   warmupSigner?(wrapperPath: string): Promise<{ signCoreRva: number; vmRva: number }>;
+  /** 异步只读扫描命令表；旧产物缺失时宿主回退内置完整表。 */
+  scanSignList?(wrapperPath: string, target: string): Promise<SignListScanResult>;
   getBuildInfo?(): NativeBuildInfo;
 
   // ── 字体转换（进程层能力，与 SSO 无关） ──────────────────────────────

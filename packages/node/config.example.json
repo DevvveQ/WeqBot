@@ -2,6 +2,9 @@
   "native": {
     "wrapperPath": "/opt/QQNT/resources/app/wrapper.node"
   },
+  "signPolicy": {
+    "cacheDir": "/home/you/.weqbot/cache"
+  },
   "qq": {
     "dbPath": "/home/you/.config/QQ/naive/nt_qq/nt_msg.db",
     "installDir": "/opt/QQ",

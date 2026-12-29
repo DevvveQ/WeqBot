@@ -48,6 +48,7 @@ import { logBotEvent } from './event-log';
 import { createMediaUrlResolver } from './media-url';
 import { createProtocolBackend } from './onebot-backend';
 import { generateSecToken } from './sec-token';
+import { getBotSignRuntime } from './sign-runtime';
 
 /**
  * 有头模式（attach）的会话物料。
@@ -180,6 +181,7 @@ export interface BotSnapshot {
 export function createBot(options: CreateBotOptions): Bot {
   const { config, native, vault } = options;
   const log = options.logger ?? createLogger('bot', { level: config.log?.level ?? 'info' });
+  const signRuntime = getBotSignRuntime(config, log.child('sign-policy'));
   /** 收到的消息 / 事件专用子日志器：终端与落盘里一眼能按 scope 过滤。 */
   const eventLog = log.child('event');
   const events = new TypedEventBus<BotEventMap>();
@@ -370,6 +372,10 @@ export function createBot(options: CreateBotOptions): Bot {
     session = undefined;
     protocol = undefined;
     pushBridge = undefined;
+    if (current) {
+      // 先解除策略绑定：关闭后的旧扫描任务晚到不得重新写回这个会话编号。
+      signRuntime.unbindSession(current.sessionId);
+    }
     if (current && native.closeSession) {
       try {
         await native.closeSession(current.sessionId, reason);
@@ -394,6 +400,9 @@ export function createBot(options: CreateBotOptions): Bot {
         { fields: { uin } },
       );
     }
+    // 预热命令表扫描（异步，不阻塞 quickLogin/openSession）；首包未就绪时
+    // 仍以内置表发送，扫描成功后下一次查表立即切到动态表。
+    signRuntime.prefetch(wrapperPath, native);
     const loginOs = NATIVE_OS[stored.device.os];
 
     machine.transition('logging-in', 'quickLogin(a1)');
@@ -496,7 +505,7 @@ export function createBot(options: CreateBotOptions): Bot {
       opened.synced = true;
       opened.state = 'online';
     }
-    await connect(opened, uid, '已注册且首屏同步完成');
+    await connect(opened, uid, '已注册且首屏同步完成', wrapperPath);
   }
 
   /**
@@ -532,6 +541,7 @@ export function createBot(options: CreateBotOptions): Bot {
         { fields: { uin, pid: material.pid } },
       );
     }
+    signRuntime.prefetch(wrapperPath, native);
 
     selfUid = material.uid;
     identity.observe(material.uid, uin);
@@ -576,7 +586,7 @@ export function createBot(options: CreateBotOptions): Bot {
 
     // mode 1 没有注册与首屏同步：`registered` / `synced` 恒 false 是预期值，
     // 不按 mode 2 的标准去校验它们。
-    await connect(opened, material.uid, `已接管 pid ${material.pid} 的会话`);
+    await connect(opened, material.uid, `已接管 pid ${material.pid} 的会话`, wrapperPath);
   }
 
   /**
@@ -585,8 +595,16 @@ export function createBot(options: CreateBotOptions): Bot {
    * mode 2 与有头模式共用这一段 —— 差别只在「怎么拿到 session」，拿到之后的行为
    * 必须一致，否则两条链路会慢慢漂移。
    */
-  async function connect(opened: OpenedSession, uid: string, detail: string): Promise<void> {
+  async function connect(
+    opened: OpenedSession,
+    uid: string,
+    detail: string,
+    wrapperPath: string,
+  ): Promise<void> {
     session = opened;
+    // openSession 后立即同步绑定同端内置策略（按 native sessionId 隔离），
+    // 摘要/命令表在后台补齐；之后任何协议发包都能查当前绑定。
+    signRuntime.bindSession(opened.sessionId, wrapperPath, native);
     protocol = createProtocolClient({ native, sessionId: opened.sessionId });
     pushBridge = new PushBridge({
       selfUin: uin,

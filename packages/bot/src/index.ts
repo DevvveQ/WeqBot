@@ -16,6 +16,7 @@ export {
   type CreateBotOptions,
 } from './createBot';
 export { generateSecToken } from './sec-token';
+export { resetBotSignRuntimeForTests } from './sign-runtime';
 export type { BotConfig, BotOneBotConfig } from './config';
 export { createProtocolBackend, type ProtocolBackendOptions } from './onebot-backend';
 export {
