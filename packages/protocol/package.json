@@ -17,7 +17,8 @@
     "./profile-display": "./src/profile-display.ts",
     "./profile-regions": "./src/profile-regions.ts",
     "./profile-values": "./src/profile-values.ts",
-    "./qq-sync": "./src/qq-sync/index.ts"
+    "./qq-sync": "./src/qq-sync/index.ts",
+    "./qq-sync/proxy": "./src/qq-sync/proxy.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

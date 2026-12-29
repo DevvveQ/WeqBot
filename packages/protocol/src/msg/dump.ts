@@ -392,36 +392,4 @@ export function extractPath(bytes: Uint8Array, steps: PathStep[]): Uint8Array | 
 }
 
 /** 按原始字段过滤 repeated bytes；保留未修改字段的编码与未知字段。 */
-export function filterProtoBytes(
-  bytes: Uint8Array,
-  tag: number,
-  keep: (value: Uint8Array) => boolean,
-): Uint8Array {
-  const reader = new RawReader(bytes);
-  const parts: Uint8Array[] = [];
-  while (!reader.eof) {
-    const start = reader.pos;
-    const field = reader.tag();
-    let retain = true;
-    switch (field.wire) {
-      case 0:
-        reader.varint();
-        break;
-      case 1:
-        reader.take(8);
-        break;
-      case 2: {
-        const value = reader.lenDelim();
-        if (field.field === tag) retain = keep(value);
-        break;
-      }
-      case 5:
-        reader.take(4);
-        break;
-      default:
-        throw new Error('Unsupported protobuf wire type');
-    }
-    if (retain) parts.push(bytes.subarray(start, reader.pos));
-  }
-  return Buffer.concat(parts);
-}
+export { filterProtoBytes } from '../proto_filter';
