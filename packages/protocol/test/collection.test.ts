@@ -15,8 +15,15 @@ import {
   getCollectionDetails,
   getCollectionList,
   getCollectionPage,
+  isCollectorAuthFailure,
+  readCollectionDetails,
+  readCollectionPage,
 } from '../src/web/collection';
-import { applyCollectionFileDownload } from '../src/web/collection-download';
+import {
+  applyCollectionFileDownload,
+  CollectionDownloadRejectedError,
+} from '../src/web/collection-download';
+import { WebAuthError } from '../src/web/credential';
 
 function response(): Uint8Array {
   const head = encode(COLLECTION_RESP_HEAD, { retCode: 0, retMsg: 'ok' });
@@ -421,5 +428,94 @@ test('收藏附件下载：无效构建标识 / 服务端错误 / 非 QQ 域都�
         }),
     }),
     /暂未返回可用的安全下载地址/,
+  );
+});
+
+test('收藏分页/详情/附件下载：鉴权与票据失效类 retCode 统一映射为 WebAuthError', async () => {
+  assert.equal(isCollectorAuthFailure(-3000), true);
+  assert.equal(isCollectorAuthFailure(200_001), true);
+  assert.equal(isCollectorAuthFailure(99999, 'check login failed'), true);
+  assert.equal(isCollectorAuthFailure(99999, '票据已过期'), true);
+  assert.equal(isCollectorAuthFailure(-10003, 'synthetic private response'), false);
+  assert.equal(isCollectorAuthFailure(215_000, 'collect 不存在'), false);
+
+  for (const [retCode, retMsg] of [
+    [-3000, 'login expired'],
+    [-10000, ''],
+    [41, 'invalid ticket'],
+    [200_001, 'check login fail'],
+    [55555, 'p_skey 票据已失效'],
+  ] as const) {
+    await assert.rejects(
+      readCollectionPage({
+        uin: '10001',
+        pskey: 'PSKEY',
+        transport: async () => envelope({}, { retCode, retMsg }),
+      }),
+      (error: unknown) => error instanceof WebAuthError && error.code === retCode,
+    );
+    await assert.rejects(
+      readCollectionDetails({
+        uin: '10001',
+        pskey: 'PSKEY',
+        cids: ['c1'],
+        transport: async () => envelope({}, { retCode, retMsg }),
+      }),
+      (error: unknown) => error instanceof WebAuthError && error.code === retCode,
+    );
+    await assert.rejects(
+      applyCollectionFileDownload({
+        uin: '10001',
+        pskey: 'PSKEY',
+        cid: 'c1',
+        clientBuild: '7.0.2-53644',
+        file: FILE,
+        transport: async () =>
+          encodeCollectionEnvelope(
+            encode(COLLECTION_DOWNLOAD_RESP_HEAD, {
+              uin: 10001n,
+              sequence: 1,
+              command: 2,
+              operation: 20_014,
+              retCode,
+              retMsg,
+            }),
+            encode(COLLECTION_DOWNLOAD_RESP_BODY, { operation: { apply: {} } }),
+          ),
+      }),
+      (error: unknown) => error instanceof WebAuthError && error.code === retCode,
+    );
+  }
+
+  // 非鉴权业务拒绝保留原错误类型，不误判为 WebAuthError。
+  await assert.rejects(
+    readCollectionPage({
+      uin: '10001',
+      pskey: 'PSKEY',
+      transport: async () => envelope({}, { retCode: 215_000, retMsg: 'collect 不存在' }),
+    }),
+    (error: unknown) => error instanceof Error && !(error instanceof WebAuthError),
+  );
+  await assert.rejects(
+    applyCollectionFileDownload({
+      uin: '10001',
+      pskey: 'PSKEY',
+      cid: 'c1',
+      clientBuild: '7.0.2-53644',
+      file: FILE,
+      transport: async () =>
+        encodeCollectionEnvelope(
+          encode(COLLECTION_DOWNLOAD_RESP_HEAD, {
+            uin: 10001n,
+            sequence: 1,
+            command: 2,
+            operation: 20_014,
+            retCode: -10003,
+            retMsg: 'synthetic private response',
+          }),
+          encode(COLLECTION_DOWNLOAD_RESP_BODY, { operation: { apply: {} } }),
+        ),
+    }),
+    (error: unknown) => error instanceof CollectionDownloadRejectedError && error.code === -10003,
   );
 });

@@ -24,10 +24,12 @@ import {
 } from './collection-schemas';
 import {
   encodeCollectionEnvelope,
+  isCollectorAuthFailure,
   postCollector,
   type CollectionFile,
   type CollectionTransport,
 } from './collection';
+import { WebAuthError } from './credential';
 
 const DOWNLOAD_OPERATION_ID = 20_014;
 /** collector 自己的头版本；与列表的 `CLIENT_VERSION` 不同。 */
@@ -198,7 +200,7 @@ export async function applyCollectionFileDownload(
     throw new Error('收藏附件下载申请返回无效响应。');
   }
   const bodySize = bytes.readUInt32BE(10);
-  if (bodySize === 0 || bodySize >= bytes.length - 16) {
+  if (bodySize >= bytes.length - 16) {
     throw new Error('收藏附件下载申请返回无效响应。');
   }
   const split = bytes.length - bodySize;
@@ -220,7 +222,16 @@ export async function applyCollectionFileDownload(
       (typeof head.retMsg === 'string' && head.retMsg) ||
       (typeof head.promptMsg === 'string' && head.promptMsg) ||
       '';
+    if (isCollectorAuthFailure(retCode, detail)) {
+      throw new WebAuthError(
+        `收藏附件下载凭据已失效（代码 ${retCode}）${detail ? `：${detail}` : ''}。`,
+        retCode,
+      );
+    }
     throw new CollectionDownloadRejectedError(retCode, detail);
+  }
+  if (bodySize === 0) {
+    throw new Error('收藏附件下载申请返回无效响应。');
   }
   // 头里的身份 / 序号必须与本次请求对得上，否则拿到的可能是别的会的响应。
   if (

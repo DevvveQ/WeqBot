@@ -248,16 +248,30 @@ test('今日次数用完按正常结果返回，不再当服务错误', async ()
   });
 });
 
-test('普通成员切换默认字符按无权限结果返回，不抛服务错误', async () => {
+test('equip / draw / setting 遇到 user auth unpass 统一抛 GroupLuckyWordError(permission)', async () => {
   transport([{ retcode: 100, msg: 'user auth unpass' }]);
-  assert.deepEqual(await equipGroupLuckyWord(cred, '839351743', '23'), {
-    permissionDenied: true,
-  });
+  await assert.rejects(
+    () => equipGroupLuckyWord(cred, '839351743', '23'),
+    (error: unknown) =>
+      error instanceof GroupLuckyWordError && error.kind === 'permission' && error.retcode === 100,
+  );
+
+  transport([{ retcode: 100, msg: 'user auth unpass' }]);
+  await assert.rejects(
+    () => drawGroupLuckyWord(cred, '839351743'),
+    (error: unknown) =>
+      error instanceof GroupLuckyWordError && error.kind === 'permission' && error.retcode === 100,
+  );
+
+  transport([{ retcode: 100, msg: 'user auth unpass' }]);
+  await assert.rejects(
+    () => setGroupLuckyWordEnabled(cred, '839351743', true),
+    (error: unknown) =>
+      error instanceof GroupLuckyWordError && error.kind === 'permission' && error.retcode === 100,
+  );
 
   transport([{ retcode: 0, retmsg: 'success', data: {} }]);
-  assert.deepEqual(await equipGroupLuckyWord(cred, '839351743', '23'), {
-    permissionDenied: false,
-  });
+  assert.equal(await equipGroupLuckyWord(cred, '839351743', '23'), undefined);
 });
 
 test('抽取失败不重放（写操作只发一次）', async () => {
@@ -288,7 +302,10 @@ test('bkn 固定按 skey 计算，缺省 skey 或服务端返回 41 时抛 WebAu
     { uin: '10001', skey: '@synthetic-skey', pskey: 'synthetic-qun-pskey' },
     { groupCode: '123456' },
   );
-  assert.equal(new URL(calls[0]!.url).searchParams.get('bkn'), String(computeBkn('@synthetic-skey')));
+  assert.equal(
+    new URL(calls[0]!.url).searchParams.get('bkn'),
+    String(computeBkn('@synthetic-skey')),
+  );
   assert.notEqual(
     new URL(calls[0]!.url).searchParams.get('bkn'),
     String(computeBkn('synthetic-qun-pskey')),

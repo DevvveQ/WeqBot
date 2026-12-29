@@ -7,8 +7,18 @@ export {
 export type { GroupHistoryParams, C2cHistoryParams, HistoryFetchResult } from './get-history';
 export { SSO_GET_GROUP_MSG_CMD, SSO_GET_C2C_MSG_CMD } from './get-history';
 
-export { decodeMessage, decodeMessageBody } from './decode';
-export type { DecodedMessage, DecodedDress, RawMessageBody } from './decode';
+export {
+  assessLiveMessageCompleteness,
+  decodeMessage,
+  decodeMessageBody,
+} from './decode';
+export type {
+  DecodedMessage,
+  DecodedMessageLiveCompleteness,
+  DecodedDress,
+  LiveDecodeIncompleteReason,
+  RawMessageBody,
+} from './decode';
 
 export {
   buildSendElems,

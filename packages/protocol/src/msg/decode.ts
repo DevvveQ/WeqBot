@@ -918,6 +918,162 @@ function liftElemList(
   }
   return lifted.filter((el, i, arr) => !isTrailingFallback(el, arr[i - 1]));
 }
+export type LiveDecodeIncompleteReason =
+  | 'unsupported-wire-element'
+  | 'ambiguous-video-element'
+  | 'incomplete-video-file'
+  | 'unsupported-common-elem'
+  | 'unsupported-trans-elem'
+  | 'unsupported-rich-msg'
+  | 'mixed-element-payload'
+  | 'unhandled-msg-content';
+
+export interface DecodedMessageLiveCompleteness {
+  /** 所有原始 wire 元素均可由协议解码器完整无歧义地提升，适合实时投影（无需退回等待落库）。 */
+  complete: boolean;
+  /** 不完整时的结构化原因列表；`complete === true` 时为空数组。 */
+  reasons: LiveDecodeIncompleteReason[];
+}
+
+const LIVE_WIRE_ELEMENT_FIELDS = new Set([
+  'text',
+  'bubble',
+  'generalFlags',
+  'replyElement',
+  'extraInfo',
+  'face',
+  'marketFace',
+  'videoFile',
+  'commonElem',
+  'transElem',
+  'richMsg',
+  'lightApp',
+  'wallet',
+]);
+const VIDEO_COMMON_ALLOWED_COMPANION_KEYS = new Set([
+  'commonElem',
+  'generalFlags',
+  'extraInfo',
+  'bubble',
+]);
+const LIVE_COMMON_48_BUSINESS_TYPES = new Set([10, 11, 12, 14, 20, 21, 22]);
+const LIVE_COMMON_NON48_PB_SERVICE_TYPES = new Set([3, 23, 33, 37, 45, 46]);
+
+function hasNonEmptyText(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * 评估一条原始 `PUSH_MSG_BODY` 是否具备完整的实时解码信息。
+ *
+ * 将老/新视频去重歧义、`commonElem(48/11|21)` 混合正文、未支持扩展元素与非文件 `msgContent`
+ * 统一收敛在协议层判定，避免下游重复硬编码 `serviceType`/`businessType`。
+ */
+export function assessLiveMessageCompleteness(
+  raw: RawMessageBody,
+  elements?: readonly Record<string, unknown>[],
+): DecodedMessageLiveCompleteness {
+  const reasons = new Set<LiveDecodeIncompleteReason>();
+  const wireElems = raw.body?.richText?.elems;
+  if (Array.isArray(wireElems)) {
+    const hasModernVideoSibling = wireElems.some((sibling) => {
+      const other = sibling?.commonElem as
+        | { serviceType?: number; businessType?: number }
+        | undefined;
+      return other?.serviceType === 48 && (other.businessType === 11 || other.businessType === 21);
+    });
+
+    for (const element of wireElems) {
+      const keys = Object.keys(element);
+      if (!keys.length || keys.some((key) => !LIVE_WIRE_ELEMENT_FIELDS.has(key))) {
+        reasons.add('unsupported-wire-element');
+        continue;
+      }
+      if ('videoFile' in element) {
+        const video = element.videoFile as Record<string, unknown> | undefined;
+        if (
+          keys.length !== 1 ||
+          !video ||
+          !hasNonEmptyText(video.fileName) ||
+          !hasNonEmptyText(video.fileUuid) ||
+          !(Number(video.fileTime) > 0)
+        ) {
+          reasons.add('incomplete-video-file');
+        } else if (video.fileMd5 !== undefined) {
+          if (!(video.fileMd5 instanceof Uint8Array) || video.fileMd5.length !== 16) {
+            reasons.add('incomplete-video-file');
+          }
+        } else if (hasModernVideoSibling) {
+          // 老视频与新版 commonElem(48/11|21) 同时出现且老视频缺摘要，无法按 MD5 安全去重。
+          reasons.add('ambiguous-video-element');
+        }
+      }
+      const common = element.commonElem as
+        | {
+            serviceType?: number;
+            businessType?: number;
+            pbElem?: Uint8Array;
+          }
+        | undefined;
+      if (common) {
+        if (common.serviceType === 48) {
+          if (
+            (common.businessType === 11 || common.businessType === 21) &&
+            keys.some((key) => !VIDEO_COMMON_ALLOWED_COMPANION_KEYS.has(key))
+          ) {
+            reasons.add('mixed-element-payload');
+          }
+          if (
+            !LIVE_COMMON_48_BUSINESS_TYPES.has(common.businessType ?? 0) ||
+            !common.pbElem?.length
+          ) {
+            reasons.add('unsupported-common-elem');
+          }
+        } else if (
+          common.serviceType !== 2 &&
+          !(
+            LIVE_COMMON_NON48_PB_SERVICE_TYPES.has(common.serviceType ?? 0) &&
+            Boolean(common.pbElem?.length)
+          )
+        ) {
+          reasons.add('unsupported-common-elem');
+        }
+      }
+      const transfer = element.transElem as
+        | { elemType?: number; elemValue?: Uint8Array }
+        | undefined;
+      if (transfer && (transfer.elemType !== 24 || !transfer.elemValue?.length)) {
+        reasons.add('unsupported-trans-elem');
+      }
+      const rich = element.richMsg as { serviceId?: number; template1?: Uint8Array } | undefined;
+      if (rich && (rich.serviceId !== 35 || !rich.template1?.length)) {
+        reasons.add('unsupported-rich-msg');
+      }
+    }
+  }
+
+  const msgContent = raw.body?.msgContent;
+  if (msgContent && msgContent.length > 0) {
+    let hasFile = false;
+    if (elements) {
+      hasFile = elements.some((element) => element.kind === 'file');
+    } else {
+      try {
+        const content = decode(MSG_CONTENT, msgContent) as {
+          notOnlineFile?: Record<string, unknown>;
+        };
+        hasFile = Boolean(content.notOnlineFile);
+      } catch {
+        hasFile = false;
+      }
+    }
+    if (!hasFile) reasons.add('unhandled-msg-content');
+  }
+
+  const list = [...reasons];
+  return { complete: list.length === 0, reasons: list };
+}
+
 export interface DecodedMessage {
   head: {
     msgType: number;
@@ -942,9 +1098,17 @@ export interface DecodedMessage {
      */
     card?: string;
   };
-  session: { uin: number; uid: string; name?: string };
+  session: {
+    uin: number;
+    uid: string;
+    name?: string;
+    /** 临时会话来源群号（来自 `responseHead.forward.tempGroupUin`，仅正整数时存在）。 */
+    tempGroupUin?: number;
+  };
   elements: Record<string, unknown>[];
   dress: DecodedDress;
+  /** 结构化的实时消息完整度判定（供实时投影替代下游 wire 细节硬编码）。 */
+  liveCompleteness: DecodedMessageLiveCompleteness;
 }
 
 /** 已解码的 `PUSH_MSG_BODY` 原样结构（push 解码器直接复用，避免二次编码）。 */
@@ -956,7 +1120,7 @@ export interface RawMessageBody {
     fromInstId?: number;
     toUin?: number;
     toUid?: string;
-    forward?: { friendName?: string };
+    forward?: { tempGroupUin?: number; friendName?: string };
     grp?: {
       groupUin?: number;
       memberName?: string;
@@ -1062,6 +1226,9 @@ export function decodeMessageBody(raw: RawMessageBody): DecodedMessage {
     }
   }
 
+  const tempGroupUin = sender.forward?.tempGroupUin;
+  const liveCompleteness = assessLiveMessageCompleteness(raw, elements);
+
   return {
     head: {
       msgType: head.msgType ?? 0,
@@ -1082,8 +1249,12 @@ export function decodeMessageBody(raw: RawMessageBody): DecodedMessage {
       uin: grp.groupUin ?? sender.toUin ?? 0,
       uid: sender.toUid ?? '',
       ...(grp.groupName ? { name: grp.groupName } : {}),
+      ...(typeof tempGroupUin === 'number' && Number.isSafeInteger(tempGroupUin) && tempGroupUin > 0
+        ? { tempGroupUin }
+        : {}),
     },
     elements,
     dress,
+    liveCompleteness,
   };
 }

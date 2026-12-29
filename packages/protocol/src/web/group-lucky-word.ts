@@ -107,11 +107,6 @@ export interface GroupLuckyWordPage {
   memberPrivilege: number;
 }
 
-/** 切换群默认幸运字符的结果；普通群成员无权限属于正常结果，不抛错。 */
-export interface GroupLuckyWordEquipResult {
-  permissionDenied: boolean;
-}
-
 /**
  * 抽取结果：新词 + 抽取者。
  *
@@ -394,29 +389,22 @@ export async function fetchGroupLuckyWordList(
 /**
  * 把群默认幸运字符切换为已抽取的某个字符。写操作，不自动重放。
  *
- * 非群主 / 管理员返回 `{ permissionDenied: true }`，属于预期结果，不抛错。
+ * 非群主 / 管理员时与其他写操作一致，抛出 `GroupLuckyWordError(kind: 'permission')`。
  */
 export async function equipGroupLuckyWord(
   cred: WebCredential,
   groupCode: string,
   wordId: string,
-): Promise<GroupLuckyWordEquipResult> {
+): Promise<void> {
   const id = String(wordId ?? '').trim();
   if (!id) throw new Error('幸运字符标识不能为空');
-  try {
-    await postLuckyWord(
-      cred,
-      'equip',
-      { group_code: groupCodeValue(groupCode), word_id: id },
-      '切换群幸运字符',
-      false,
-    );
-  } catch (error) {
-    if (error instanceof GroupLuckyWordError && error.kind === 'permission')
-      return { permissionDenied: true };
-    throw error;
-  }
-  return { permissionDenied: false };
+  await postLuckyWord(
+    cred,
+    'equip',
+    { group_code: groupCodeValue(groupCode), word_id: id },
+    '切换群幸运字符',
+    false,
+  );
 }
 
 /** 抽取一个新的群幸运字符。写操作，不自动重放。 */

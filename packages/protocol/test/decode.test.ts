@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeMessage } from '../src/msg/decode';
+import { assessLiveMessageCompleteness, decodeMessage } from '../src/msg/decode';
 import {
   FACE_COMMON_PB,
   FACE_ELEM,
@@ -395,4 +395,75 @@ test('RESPONSE_HEAD tag 3/4 解码为 fromAppId 与 fromInstId', () => {
   assert.equal(head.fromInstId, 537391628);
   assert.equal('type' in head, false);
   assert.equal('sigMap' in head, false);
+});
+
+test('decodeMessage 暴露 session.tempGroupUin 并提供结构化实时完整度判定', () => {
+  const tempMsgBytes = encode(PUSH_MSG_BODY, {
+    responseHead: {
+      fromUin: 123456,
+      fromUid: 'u_friend',
+      toUin: 10001,
+      toUid: 'u_self',
+      forward: { tempGroupUin: 70001, friendName: '群友' },
+    },
+    contentHead: {
+      msgType: 141,
+      subType: 0,
+      msgId: 101,
+      sequence: 10,
+      ntMsgSeq: 26,
+      timestamp: 1792517322,
+    },
+    body: { richText: { elems: [{ text: { str: '临时会话消息' } }] } },
+  });
+  const tempDecoded = decodeMessage(tempMsgBytes);
+  assert.equal(tempDecoded.session.tempGroupUin, 70001);
+  assert.deepEqual(tempDecoded.liveCompleteness, { complete: true, reasons: [] });
+
+  const normalDecoded = decodeMessage(wrapC2cBody([{ text: { str: '普通私聊' } }]));
+  assert.equal(normalDecoded.session.tempGroupUin, undefined);
+  assert.equal('tempGroupUin' in normalDecoded.session, false);
+  assert.deepEqual(normalDecoded.liveCompleteness, { complete: true, reasons: [] });
+
+  // 老视频缺 md5 且同消息携带新版 commonElem(48/21) → 存在去重歧义
+  const modernVideoPb = encode(VIDEO_COMMON_PB, {
+    files: [{ body: { info: { fileName: 'v.mp4' }, fileToken: 'tok' } }],
+  });
+  const ambiguousVideo = decodeMessage(
+    wrapGroupBody([
+      {
+        videoFile: {
+          fileUuid: 'legacy_uuid',
+          fileName: 'v.mp4',
+          fileTime: 5,
+        },
+      },
+      { commonElem: { serviceType: 48, businessType: 21, pbElem: modernVideoPb } },
+    ]),
+  );
+  assert.equal(ambiguousVideo.liveCompleteness.complete, false);
+  assert.ok(ambiguousVideo.liveCompleteness.reasons.includes('ambiguous-video-element'));
+
+  // 视频 commonElem(48/11) 与正文混在同一 Elem 内 → mixed-element-payload
+  const mixedPayload = assessLiveMessageCompleteness({
+    body: {
+      richText: {
+        elems: [
+          {
+            commonElem: { serviceType: 48, businessType: 11, pbElem: modernVideoPb },
+            text: { str: 'mixed' },
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(mixedPayload.complete, false);
+  assert.ok(mixedPayload.reasons.includes('mixed-element-payload'));
+
+  // 非文件 msgContent → unhandled-msg-content
+  const unhandledContent = assessLiveMessageCompleteness({
+    body: { msgContent: new Uint8Array([0x08, 0x01]) },
+  });
+  assert.equal(unhandledContent.complete, false);
+  assert.ok(unhandledContent.reasons.includes('unhandled-msg-content'));
 });

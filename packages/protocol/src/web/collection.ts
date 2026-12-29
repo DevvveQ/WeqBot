@@ -23,7 +23,33 @@ import {
   COLLECTION_RESP_BODY,
   COLLECTION_RESP_HEAD,
 } from './collection-schemas';
+import { WebAuthError } from './credential';
 import { WebRequestError } from './http';
+
+/** 微云 collector.fcg 明确表示登录态 / 票据失效的返回码（触发上层换票重试）。 */
+const COLLECTOR_AUTH_RETCODES = new Set([
+  41, -3000, -10000, -10001, 100_001, 100_003, 200_001, 200_002,
+]);
+
+const COLLECTOR_AUTH_MESSAGE_RE =
+  /\b(?:p_?skey|skey|ticket|check[_\s-]?login|login[_\s-]?(?:fail|expired|invalid|timeout)|not[_\s-]?log(?:ged)?[_\s-]?in|need[_\s-]?login|auth[_\s-]?(?:fail|expired|invalid)|invalid[_\s-]?(?:session|token|ticket))\b|票据|登录态|未登录|登录已过期|请重新登录/i;
+
+/** 判定微云 collector 非零 `retCode` / 错误文案是否属于鉴权或票据失效。 */
+export function isCollectorAuthFailure(retCode: number, detail = ''): boolean {
+  return (
+    COLLECTOR_AUTH_RETCODES.has(retCode) ||
+    (detail !== '' && COLLECTOR_AUTH_MESSAGE_RE.test(detail))
+  );
+}
+
+function throwCollectorRetCodeError(retCode: number, head: Record<string, unknown>): never {
+  const detail = str(head.retMsg) || str(head.promptMsg);
+  const message = `collection service error ${retCode}: ${detail || 'unknown error'}`;
+  if (isCollectorAuthFailure(retCode, detail)) {
+    throw new WebAuthError(message, retCode);
+  }
+  throw new Error(message);
+}
 
 const ENDPOINT = 'https://collector.weiyun.com/collector.fcg';
 const OPERATION_ID = 20_000;
@@ -167,12 +193,18 @@ function decodeEnvelope(bytes: Uint8Array): {
   if (input.readUInt16BE(14) !== 0) {
     throw new Error('collection response has invalid reserved bytes');
   }
-  if (bodyLength === 0 || bodyLength >= total - 16) {
+  if (bodyLength >= total - 16) {
     throw new Error('collection response has invalid body length');
   }
   const bodyOffset = total - bodyLength;
+  const head = decode(COLLECTION_RESP_HEAD, input.subarray(16, bodyOffset));
+  const retCode = typeof head.retCode === 'number' ? head.retCode : 0;
+  if (bodyLength === 0) {
+    if (retCode !== 0) return { head, body: {} };
+    throw new Error('collection response has invalid body length');
+  }
   return {
-    head: decode(COLLECTION_RESP_HEAD, input.subarray(16, bodyOffset)),
+    head,
     body: decode(COLLECTION_RESP_BODY, input.subarray(bodyOffset)),
   };
 }
@@ -296,6 +328,12 @@ async function defaultTransport(request: CollectionHttpRequest): Promise<Uint8Ar
   });
   if (!response.ok) {
     await response.body?.cancel();
+    if (response.status === 401 || response.status === 403) {
+      throw new WebAuthError(
+        `collection HTTP auth failed: ${response.status} ${response.statusText}`,
+        response.status,
+      );
+    }
     throw new Error(`collection HTTP request failed: ${response.status} ${response.statusText}`);
   }
   const declared = response.headers.get('content-length');
@@ -716,9 +754,7 @@ export async function readCollectionPage(
   const { head, body } = decodeEnvelope(bytes);
   const retCode = typeof head.retCode === 'number' ? head.retCode : 0;
   if (retCode !== 0) {
-    throw new Error(
-      `collection service error ${retCode}: ${str(head.retMsg) || str(head.promptMsg) || 'unknown error'}`,
-    );
+    throwCollectorRetCodeError(retCode, head);
   }
   const page = asRecord(asRecord(body.operation)?.getCollectionList);
   if (!page) throw new Error('collection response is missing operation 20000');
@@ -806,9 +842,7 @@ export async function readCollectionDetails(
   const { head, body } = decodeEnvelope(bytes);
   const retCode = typeof head.retCode === 'number' ? head.retCode : 0;
   if (retCode !== 0) {
-    throw new Error(
-      `collection service error ${retCode}: ${str(head.retMsg) || str(head.promptMsg) || 'unknown error'}`,
-    );
+    throwCollectorRetCodeError(retCode, head);
   }
   const operation = asRecord(asRecord(body.operation)?.getCollectionContent);
   if (!operation) throw new Error('collection response is missing operation 20001');
