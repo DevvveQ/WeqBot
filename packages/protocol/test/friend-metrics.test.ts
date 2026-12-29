@@ -47,6 +47,10 @@ test('decodeFriendMetrics handles type=6 scores, intimate flags, and type=8 abse
       friendScore: 13078,
       isIntimate: true,
       intimateMarkIds: [26],
+      mutualMarks: [
+        { id: 5, flag: 150, isIntimate: false },
+        { id: 26, flag: 88, isIntimate: true, flagBit6: true },
+      ],
       intimacyScore: 423,
     },
   );

@@ -11,7 +11,13 @@
 //   - 0x1097 / 0x8a7 / 0x967c / 0x967d / 0x967e → 全部不签
 //   - 0xfe7_3 → Linux 不签、Windows 签（macOS 实测前跟 Windows）
 
-import { decode, message } from '../../protobuf';
+import {
+  decode,
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import { decodeGroupMemberCard } from '../contacts/group-member-card';
 import { invokeOidb, type OidbSpec } from '../invoke';
 import { toInt } from '../shared';
@@ -470,12 +476,44 @@ export interface GroupMemberListItem {
   specialConcerned?: number;
   /** 群内屏蔽发言（`tag 201`，对应本地库 `64031`）。 */
   specialShield?: number;
+  /** 成员展示标记（`tag 20`，对应本地库 `64005`）。 */
+  memberShowFlag?: number;
+  /** 成员新展示标记（`tag 21`，对应本地库 `64006`）。 */
+  memberShowNewFlag?: number;
+  /** 用户展示标记（`tag 50`，对应本地库 `64025`）。 */
+  userShowFlag?: number;
+  /** 用户新展示标记（`tag 51`，对应本地库 `64026`）。 */
+  userShowFlagNew?: number;
+  /** VIP 类型（`tag 52`，对应本地库 `64027`）。 */
+  mssVipType?: number;
+  /** 大会员标记（`tag 53`，对应本地库 `64028`）。 */
+  bigClubFlag?: number;
+  /** 信用等级（`tag 71`，对应本地库 `64030`）。 */
+  creditLevel?: number;
+  /** 成员标记（`tag 103`，对应本地库 `64010`）。 */
+  memberFlag?: number;
+  /** 成员扩展标记（`tag 104`，对应本地库 `64011`）。 */
+  memberFlagEx?: number;
+  /** 成员移动端标记（`tag 105`，对应本地库 `64012`）。 */
+  memberMobileFlag?: number;
+  /** 成员扩展标记 2（`tag 106`，对应本地库 `64013`）。 */
+  memberFlagEx2?: number;
+  /** `0xFE7_3` 单成员条目中尚未具名的临时 wire 字段。 */
+  unmapped?: UnmappedFields;
 }
 
 export interface GroupMemberListPage {
   members: GroupMemberListItem[];
   /** 空串表示已到最后一页。 */
   token: string;
+  /** 响应 `tag 3` 原始数值。 */
+  field3?: number;
+  /** 成员名单变更版本（`tag 5`）。 */
+  memberChangeSeq?: number;
+  /** 群名片变更版本（`tag 6`）。 */
+  memberCardChangeSeq?: number;
+  /** `0xFE7_3` 页顶层尚未具名的临时 wire 字段。 */
+  unmapped?: UnmappedFields;
 }
 
 export interface FetchGroupMemberListParams {
@@ -494,6 +532,7 @@ export namespace FetchGroupMemberListPage {
   export const command = 0xfe7;
   export const subCommand = 3;
   /** Linux 不签，Windows 签（scripts/probe-sign.ts / issue #126）。 */
+  export const captureUnknown = true;
   export const reqSchema = MEMBER_LIST_REQ;
   export const respSchema = MEMBER_LIST_RESP;
 
@@ -516,7 +555,12 @@ export namespace FetchGroupMemberListPage {
         specialTitleExpireTime: true,
         memberShowFlag: true,
         memberShowNewFlag: true,
+        userShowFlag: true,
+        userShowFlagNew: true,
+        mssVipType: true,
+        bigClubFlag: true,
         autoRemark: true,
+        creditLevel: true,
         joinTimestamp: true,
         lastMsgTimestamp: true,
         shutUpTimestamp: true,
@@ -533,42 +577,72 @@ export namespace FetchGroupMemberListPage {
     return body;
   };
 
-  export const deserialize = (body: Record<string, unknown>): GroupMemberListPage => ({
-    members: ((body.members as Record<string, unknown>[] | undefined) ?? []).map((raw) => {
-      const uin = (raw.uin ?? {}) as Record<string, unknown>;
-      const card = (raw.memberCard ?? {}) as Record<string, unknown>;
-      const level = (raw.level ?? {}) as Record<string, unknown>;
-      const rawInfos = Array.isArray(level.infos) ? level.infos : [];
-      const honorIds = rawInfos
-        .map((id) => toInt(id))
-        .filter((id) => Number.isInteger(id) && id > 0);
-      const item: GroupMemberListItem = {
-        uin: toInt(uin.uin),
-        uid: typeof uin.uid === 'string' ? uin.uid : '',
-        nickname: typeof raw.memberName === 'string' ? raw.memberName : '',
-        card: decodeGroupMemberCardQuietly(card.memberCard),
-        permission: toInt(raw.permission),
-        level: toInt(level.level),
-        specialTitle: typeof raw.specialTitle === 'string' ? raw.specialTitle : '',
-        joinTime: toInt(raw.joinTimestamp),
-        lastSentTime: toInt(raw.lastMsgTimestamp),
-        shutUpTime: toInt(raw.shutUpTimestamp),
-      };
-      if (honorIds.length > 0) item.honorIds = honorIds;
-      if (raw.memberRealLevel !== undefined) item.realLevel = toInt(raw.memberRealLevel);
-      if (raw.globalGroupLevel !== undefined) item.globalGroupLevel = toInt(raw.globalGroupLevel);
-      if (raw.globalGroupPoint !== undefined) item.globalGroupPoint = toInt(raw.globalGroupPoint);
-      if (raw.memberTitleId !== undefined) item.titleId = toInt(raw.memberTitleId);
-      if (raw.specialTitleExpireTime !== undefined)
-        item.specialTitleExpireTime = toInt(raw.specialTitleExpireTime);
-      if (typeof raw.autoRemark === 'string' && raw.autoRemark !== '')
-        item.autoRemark = raw.autoRemark;
-      if (raw.specialConcerned !== undefined) item.specialConcerned = toInt(raw.specialConcerned);
-      if (raw.specialShield !== undefined) item.specialShield = toInt(raw.specialShield);
-      return item;
-    }),
-    token: typeof body.token === 'string' ? body.token : '',
-  });
+  export const deserialize = (body: Record<string, unknown>): GroupMemberListPage => {
+    const pageUnmapped = extractUnknownFields(body);
+    return {
+      members: ((body.members as Record<string, unknown>[] | undefined) ?? []).map((raw) => {
+        const uin = (raw.uin ?? {}) as Record<string, unknown>;
+        const card = (raw.memberCard ?? {}) as Record<string, unknown>;
+        const level = (raw.level ?? {}) as Record<string, unknown>;
+        const rawInfos = Array.isArray(level.infos) ? level.infos : [];
+        const honorIds = rawInfos
+          .map((id) => toInt(id))
+          .filter((id) => Number.isInteger(id) && id > 0);
+        const item: GroupMemberListItem = {
+          uin: toInt(uin.uin),
+          uid: typeof uin.uid === 'string' ? uin.uid : '',
+          nickname: typeof raw.memberName === 'string' ? raw.memberName : '',
+          card: decodeGroupMemberCardQuietly(card.memberCard),
+          permission: toInt(raw.permission),
+          level: toInt(level.level),
+          specialTitle: typeof raw.specialTitle === 'string' ? raw.specialTitle : '',
+          joinTime: toInt(raw.joinTimestamp),
+          lastSentTime: toInt(raw.lastMsgTimestamp),
+          shutUpTime: toInt(raw.shutUpTimestamp),
+        };
+        if (honorIds.length > 0) item.honorIds = honorIds;
+        if (raw.memberRealLevel !== undefined) item.realLevel = toInt(raw.memberRealLevel);
+        if (raw.globalGroupLevel !== undefined) item.globalGroupLevel = toInt(raw.globalGroupLevel);
+        if (raw.globalGroupPoint !== undefined) item.globalGroupPoint = toInt(raw.globalGroupPoint);
+        if (raw.memberTitleId !== undefined) item.titleId = toInt(raw.memberTitleId);
+        if (raw.specialTitleExpireTime !== undefined)
+          item.specialTitleExpireTime = toInt(raw.specialTitleExpireTime);
+        if (typeof raw.autoRemark === 'string' && raw.autoRemark !== '')
+          item.autoRemark = raw.autoRemark;
+        if (raw.specialConcerned !== undefined) item.specialConcerned = toInt(raw.specialConcerned);
+        if (raw.specialShield !== undefined) item.specialShield = toInt(raw.specialShield);
+        if (raw.memberShowFlag !== undefined) item.memberShowFlag = toInt(raw.memberShowFlag);
+        if (raw.memberShowNewFlag !== undefined)
+          item.memberShowNewFlag = toInt(raw.memberShowNewFlag);
+        if (raw.userShowFlag !== undefined) item.userShowFlag = toInt(raw.userShowFlag);
+        if (raw.userShowFlagNew !== undefined) item.userShowFlagNew = toInt(raw.userShowFlagNew);
+        if (raw.mssVipType !== undefined) item.mssVipType = toInt(raw.mssVipType);
+        if (raw.bigClubFlag !== undefined) item.bigClubFlag = toInt(raw.bigClubFlag);
+        if (raw.creditLevel !== undefined) item.creditLevel = toInt(raw.creditLevel);
+        if (raw.memberFlag !== undefined) item.memberFlag = toInt(raw.memberFlag);
+        if (raw.memberFlagEx !== undefined) item.memberFlagEx = toInt(raw.memberFlagEx);
+        if (raw.memberMobileFlag !== undefined) item.memberMobileFlag = toInt(raw.memberMobileFlag);
+        if (raw.memberFlagEx2 !== undefined) item.memberFlagEx2 = toInt(raw.memberFlagEx2);
+        const itemUnmapped = mergeUnmapped(
+          extractUnknownFields(raw),
+          extractUnknownFields(uin, 'uin_'),
+          extractUnknownFields(card, 'card_'),
+          extractUnknownFields(level, 'level_'),
+        );
+        if (itemUnmapped) item.unmapped = itemUnmapped;
+        return item;
+      }),
+      token: typeof body.token === 'string' ? body.token : '',
+      ...(body.field3 !== undefined ? { field3: toInt(body.field3) } : {}),
+      ...(body.memberChangeSeq !== undefined
+        ? { memberChangeSeq: toInt(body.memberChangeSeq) }
+        : {}),
+      ...(body.memberCardChangeSeq !== undefined
+        ? { memberCardChangeSeq: toInt(body.memberCardChangeSeq) }
+        : {}),
+      ...(pageUnmapped ? { unmapped: pageUnmapped } : {}),
+    };
+  };
 
   export const invoke = (
     nt: OidbNative,

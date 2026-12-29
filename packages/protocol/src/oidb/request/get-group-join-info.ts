@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { message } from '../../protobuf';
+import { extractUnknownFields, message, type UnmappedFields } from '../../protobuf';
 import { invokeOidb } from '../invoke';
 import { requireUint32 } from '../write-validation';
 import type { OidbNative } from '../../transport';
@@ -31,11 +31,13 @@ export interface GroupJoinInfo {
   question: string | null;
   questionState: 'available' | 'not-required' | 'unavailable';
   extensions?: GroupProfileExtras;
+  unmapped?: UnmappedFields;
 }
 export namespace GetGroupJoinInfo {
   export const command = 0x88d;
   export const subCommand = 110;
   /** 真机实测不会签名（scripts/probe-sign.ts）。 */
+  export const captureUnknown = true;
   export const reqSchema = message([
     { name: 'appId', tag: 1, type: 'uint32' },
     {
@@ -89,6 +91,7 @@ export namespace GetGroupJoinInfo {
                   activeMemberCount: 0,
                   portraitSequence: 0,
                   portrait: {},
+                  joinedAt: 0,
                   freezeState: 0,
                   freezeReason: 0,
                 }
@@ -115,6 +118,7 @@ export namespace GetGroupJoinInfo {
         info.question.trim()
           ? info.question
           : null;
+      const rowUnmapped = extractUnknownFields(row, 'row_');
       return {
         groupId,
         name: typeof info.name === 'string' ? info.name : '',
@@ -133,6 +137,7 @@ export namespace GetGroupJoinInfo {
             ? 'not-required'
             : 'unavailable',
         extensions: parseGroupProfileExtras(info),
+        ...(rowUnmapped ? { unmapped: rowUnmapped } : {}),
       };
     });
   }

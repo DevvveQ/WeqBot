@@ -6,7 +6,12 @@
 // `uinForm` is set (envelope reserved=1) so the server takes the UIN-form
 // validation path, same as 0xFE1_2.
 
-import { message } from '../../protobuf';
+import {
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import { toInt } from '../shared';
 import { invokeOidb, type OidbSpec } from '../invoke';
 import type { OidbNative } from '../../transport';
@@ -55,6 +60,7 @@ export interface QqShowInfo {
   displayStatus: number | null;
   /** 47257（SCENE_CHAT）的原始数值，未返回时为 null；2 表示在聊天中显式关闭。 */
   chatDisplayStatus: number | null;
+  unmapped?: UnmappedFields;
 }
 
 export namespace GetQqShowUrl {
@@ -62,6 +68,7 @@ export namespace GetQqShowUrl {
   export const subCommand = 3;
   // 0xfe1_3 不在 LagrangeV2 签名白名单里（白名单只有 0xfe1_2 / 0xfe1_8），needSign = false。
   export const uinForm = true;
+  export const captureUnknown = true;
   export const reqSchema = QQ_SHOW_REQ;
   export const respSchema = QQ_SHOW_RESP;
 
@@ -85,12 +92,31 @@ export namespace GetQqShowUrl {
     const url = toInt(entry?.key) === QQ_SHOW_KEY ? ((entry?.url as string | undefined) ?? '') : '';
     let displayStatus: number | null = null;
     let chatDisplayStatus: number | null = null;
+    const extraDisplays: UnmappedFields = {};
     for (const item of displays) {
       if (typeof item.value !== 'number') continue;
       if (item.key === QQ_SHOW_DISPLAY_KEY) displayStatus = item.value;
       else if (item.key === QQ_SHOW_CHAT_DISPLAY_KEY) chatDisplayStatus = item.value;
+      else if (typeof item.key === 'number') extraDisplays[`display_${item.key}`] = item.value;
     }
-    return { uin: toInt(profile.uin), hasShow: url !== '', url, displayStatus, chatDisplayStatus };
+    if (entry && toInt(entry.key) !== QQ_SHOW_KEY && entry.key !== undefined) {
+      extraDisplays[`entry_${toInt(entry.key)}`] = entry.url ?? '';
+    }
+    const unmapped = mergeUnmapped(
+      extractUnknownFields(body),
+      extractUnknownFields(profile, 'profile_'),
+      extractUnknownFields(show, 'show_'),
+      extractUnknownFields(entry, 'entry_'),
+      Object.keys(extraDisplays).length ? extraDisplays : undefined,
+    );
+    return {
+      uin: toInt(profile.uin),
+      hasShow: url !== '',
+      url,
+      displayStatus,
+      chatDisplayStatus,
+      ...(unmapped ? { unmapped } : {}),
+    };
   };
 
   export const invoke = (nt: OidbNative, pid: number, params: Params): Promise<QqShowInfo> =>

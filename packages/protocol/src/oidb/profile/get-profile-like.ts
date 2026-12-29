@@ -3,7 +3,13 @@
 // Keyed by uid, not uin — callers resolve the uid first (the login probe
 // carries it for the logged-in account).
 
-import { message } from '../../protobuf';
+import {
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  UNKNOWN_FIELDS_KEY,
+  type UnmappedFields,
+} from '../../protobuf';
 import { toInt } from '../shared';
 import { invokeOidb, type OidbSpec } from '../invoke';
 import type { OidbNative } from '../../transport';
@@ -94,6 +100,7 @@ export interface LikeUserInfo {
 export interface LikeInfo {
   uid: string;
   time: number;
+  field2?: number;
   /** 收藏 */
   favoriteInfo: InteractionCounts & { users: LikeUserInfo[] };
   /** 点赞 */
@@ -102,6 +109,7 @@ export interface LikeInfo {
     lastVisitTime: number;
     users: LikeUserInfo[];
   };
+  unmapped?: UnmappedFields;
 }
 
 function readInteraction(v: unknown): InteractionCounts {
@@ -138,6 +146,7 @@ export namespace GetProfileLike {
   export const command = 0x7ed;
   export const subCommand = 12;
   // 0x7ed_12 不在 LagrangeV2 签名白名单里，needSign = false。
+  export const captureUnknown = true;
   export const reqSchema = LIKE_REQ;
   export const respSchema = LIKE_RESP;
 
@@ -169,12 +178,22 @@ export namespace GetProfileLike {
     const data = infos?.[0];
     if (!data) throw new Error('get profile like info empty');
     // 实测 0a00100a 的单个空对象按零处理，不将其他缺 UID 的数据绑定到目标。
-    const emptyResult = body.field2 === 10 && infos?.length === 1 && !Object.keys(data).length;
+    const emptyResult =
+      body.field2 === 10 &&
+      infos?.length === 1 &&
+      Object.keys(data).every((key) => key === UNKNOWN_FIELDS_KEY);
     const favorite = (data.favoriteInfo ?? {}) as Record<string, unknown>;
     const vote = (data.voteInfo ?? {}) as Record<string, unknown>;
+    const unmapped = mergeUnmapped(
+      extractUnknownFields(body),
+      extractUnknownFields(data, 'user_'),
+      extractUnknownFields(favorite, 'favorite_'),
+      extractUnknownFields(vote, 'vote_'),
+    );
     return {
       uid: (data.uid as string) ?? (emptyResult ? targetUid : undefined) ?? '',
       time: toInt(data.time),
+      ...(typeof body.field2 === 'number' ? { field2: body.field2 } : {}),
       favoriteInfo: {
         ...readInteraction(favorite),
         users: readLikeUsers(favorite.users),
@@ -185,6 +204,7 @@ export namespace GetProfileLike {
         lastVisitTime: toInt(vote.lastVisitTime),
         users: readLikeUsers(vote.users),
       },
+      ...(unmapped ? { unmapped } : {}),
     };
   };
 

@@ -26,6 +26,8 @@ export interface OidbSpec<TParams, TResult> {
   uinForm?: boolean;
   reqSchema: ProtoMessage;
   respSchema: ProtoMessage;
+  /** 为 true 时在解码响应体时无损捕获未声明的 protobuf tag，不静默丢弃。 */
+  captureUnknown?: boolean;
   /** 同一字段有多种已确认 wire 形态时，由具体协议合并解码。 */
   decodeResponseBody?: (bytes: Uint8Array) => Record<string, unknown>;
   serialize(params: TParams): Record<string, unknown>;
@@ -54,7 +56,7 @@ export async function invokeOidb<TParams, TResult>(
   return spec.deserialize(
     spec.decodeResponseBody
       ? spec.decodeResponseBody(respBytes)
-      : decode(spec.respSchema, respBytes),
+      : decode(spec.respSchema, respBytes, spec.captureUnknown ? { captureUnknown: true } : {}),
     params,
   );
 }

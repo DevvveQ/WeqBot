@@ -52,6 +52,48 @@ export interface ProtoField {
   readonly force?: boolean;
 }
 
+export type UnknownWireValue =
+  | { wire: 0; value: bigint }
+  | { wire: 1; value: bigint }
+  | { wire: 2; value: Uint8Array }
+  | { wire: 5; value: number };
+
+export type UnmappedFields = Record<string, unknown>;
+
+/** `decode(..., { captureUnknown: true })` 存放未声明 tag 原始 wire 数据的键名。 */
+export const UNKNOWN_FIELDS_KEY = '$unknown';
+
+/** 提取 `decode(..., { captureUnknown: true })` 捕获的未声明字段并可选加前缀。 */
+export function extractUnknownFields(
+  obj: Record<string, unknown> | undefined,
+  prefix = '',
+): UnmappedFields | undefined {
+  const raw = obj?.[UNKNOWN_FIELDS_KEY];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length === 0) return undefined;
+  const out: UnmappedFields = {};
+  for (const [key, value] of entries) out[`${prefix}${key}`] = value;
+  return out;
+}
+
+/** 合并多组未具名字段；全部为空时返回 `undefined` 以保持向后兼容。 */
+export function mergeUnmapped(
+  ...parts: Array<UnmappedFields | undefined | null>
+): UnmappedFields | undefined {
+  const out: UnmappedFields = {};
+  let hasAny = false;
+  for (const part of parts) {
+    if (!part) continue;
+    for (const [key, value] of Object.entries(part)) {
+      if (value === undefined) continue;
+      out[key] = value;
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
+}
+
 /** Build a nested-message schema. */
 export function message(fields: readonly ProtoField[]): ProtoMessage {
   return { fields };
@@ -330,6 +372,21 @@ class Reader {
     return view.getUint32(0, true);
   }
 
+  readRaw(wire: number): UnknownWireValue {
+    switch (wire) {
+      case 0:
+        return { wire: 0, value: this.varint() };
+      case 1:
+        return { wire: 1, value: this.fixed64() };
+      case 2:
+        return { wire: 2, value: new Uint8Array(this.lenDelim()) };
+      case 5:
+        return { wire: 5, value: this.fixed32() };
+      default:
+        throw new Error(`protobuf: unknown wire type ${wire}`);
+    }
+  }
+
   skip(wire: number): void {
     switch (wire) {
       case 0:
@@ -362,7 +419,7 @@ function readScalar(r: Reader, type: ScalarType): unknown {
     case 'string':
       return (r.strict ? STRICT_UTF8_DECODER : UTF8_DECODER).decode(r.lenDelim());
     case 'bytes':
-      return r.lenDelim().slice();
+      return new Uint8Array(r.lenDelim());
     case 'int32':
       return Number(BigInt.asIntN(32, r.varint()));
     case 'uint32':
@@ -391,14 +448,16 @@ function unzigzag(n: bigint): bigint {
 export function decode(
   schema: ProtoMessage,
   data: Uint8Array,
-  options: { strict?: boolean; allowTrailingZeroPadding?: boolean } = {},
+  options: { strict?: boolean; allowTrailingZeroPadding?: boolean; captureUnknown?: boolean } = {},
 ): Record<string, unknown> {
   const byTag = new Map<number, ProtoField>();
   for (const f of schema.fields) byTag.set(f.tag, f);
 
   const r = new Reader(data, options.strict);
   const out: Record<string, unknown> = {};
-  const nestedOptions = options.allowTrailingZeroPadding ? { strict: r.strict } : options;
+  const nestedOptions = options.allowTrailingZeroPadding
+    ? { strict: r.strict, captureUnknown: options.captureUnknown }
+    : options;
 
   while (!r.eof) {
     if (options.allowTrailingZeroPadding && r.hasTrailingZeroPadding()) break;
@@ -407,7 +466,20 @@ export function decode(
     if (options.strict && def && wire !== wireOf(def.type))
       throw new Error('protobuf: field wire type mismatch');
     if (!def || wire !== wireOf(def.type)) {
-      r.skip(wire);
+      if (options.captureUnknown) {
+        const raw = r.readRaw(wire);
+        const bucket = (out[UNKNOWN_FIELDS_KEY] as Record<string, unknown> | undefined) ?? {};
+        const key = `tag_${field}`;
+        if (Object.hasOwn(bucket, key)) {
+          const prev = bucket[key];
+          bucket[key] = Array.isArray(prev) ? [...prev, raw] : [prev, raw];
+        } else {
+          bucket[key] = raw;
+        }
+        out[UNKNOWN_FIELDS_KEY] = bucket;
+      } else {
+        r.skip(wire);
+      }
       continue;
     }
 

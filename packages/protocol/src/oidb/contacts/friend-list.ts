@@ -12,7 +12,13 @@
  * macOS 签），来自 WeQ 自己的探测记录；**三端待复核**。
  */
 
-import { decode, message } from '../../protobuf';
+import {
+  decode,
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import { invokeOidb, type OidbSpec } from '../invoke';
 import { toInt } from '../shared';
 import type { OidbNative } from '../../transport';
@@ -135,6 +141,7 @@ export interface FriendInfo {
   categoryId: number;
   profile?: PublicProfileFields;
   metrics?: FriendExtMetrics;
+  unmapped?: UnmappedFields;
 }
 
 export interface FriendCategory {
@@ -175,6 +182,11 @@ function friendProperties(raw: Record<string, unknown>): {
   return { bytes, numbers };
 }
 
+const KNOWN_FRIEND_LIST_BYTE_KEYS = new Set([
+  102, 103, 107, 20002, 20003, 20004, 20011, 20016, 20020, 20021, 20031, 27394,
+]);
+const KNOWN_FRIEND_LIST_NUMBER_KEYS = new Set([105, 20009, 20037, 41756, 41757, 42241]);
+
 function mapFriend(raw: Record<string, unknown>, includeMetrics = false): FriendListEntry {
   const rawAdditional = (raw.additional as Record<string, unknown>[] | undefined) ?? [];
   const normalizedRaw = includeMetrics
@@ -182,7 +194,7 @@ function mapFriend(raw: Record<string, unknown>, includeMetrics = false): Friend
         ...raw,
         additional: rawAdditional.map((additional) =>
           toInt(additional.type) === 1 && additional.layer instanceof Uint8Array
-            ? { ...additional, layer1: decode(FRIEND_LAYER1, additional.layer) }
+            ? { ...additional, layer1: decode(FRIEND_LAYER1, additional.layer, { captureUnknown: true }) }
             : additional,
         ),
       }
@@ -190,6 +202,37 @@ function mapFriend(raw: Record<string, unknown>, includeMetrics = false): Friend
   const { bytes, numbers } = friendProperties(normalizedRaw);
   const profile = decodePublicProfile(bytes, numbers);
   const metrics = includeMetrics ? decodeFriendMetrics(rawAdditional) : undefined;
+  let extra: UnmappedFields | undefined;
+  if (includeMetrics) {
+    const extraType1: UnmappedFields = {};
+    for (const [k, v] of numbers) {
+      if (!KNOWN_FRIEND_LIST_NUMBER_KEYS.has(k)) extraType1[`type1_num_${k}`] = v;
+    }
+    for (const [k, v] of bytes) {
+      if (!KNOWN_FRIEND_LIST_BYTE_KEYS.has(k)) extraType1[`type1_bytes_${k}`] = v;
+    }
+    let layer1Unknown: UnmappedFields | undefined;
+    for (const additional of normalizedRaw.additional as Record<string, unknown>[]) {
+      if (toInt(additional.type) === 1 && additional.layer1 && typeof additional.layer1 === 'object') {
+        layer1Unknown = mergeUnmapped(
+          layer1Unknown,
+          extractUnknownFields(additional.layer1 as Record<string, unknown>, 'type1_'),
+        );
+      }
+    }
+    extra = mergeUnmapped(
+      Object.keys(extraType1).length ? extraType1 : undefined,
+      layer1Unknown,
+      extractUnknownFields(raw, 'friend_'),
+    );
+    for (const additional of rawAdditional) {
+      const type = toInt(additional.type);
+      if (type === 1 || type === 6 || type === 8) continue;
+      if (additional.layer instanceof Uint8Array && additional.layer.length > 0) {
+        extra = mergeUnmapped(extra, { [`type${type}_raw`]: additional.layer });
+      }
+    }
+  }
   const uin = toInt(raw.uin);
   const nickname = bytes.has(20002)
     ? new TextDecoder('utf-8').decode(bytes.get(20002)!)
@@ -206,6 +249,7 @@ function mapFriend(raw: Record<string, unknown>, includeMetrics = false): Friend
       categoryId,
       ...(Object.keys(profile).length > 0 ? { profile } : {}),
       ...(metrics ? { metrics } : {}),
+      ...(extra ? { unmapped: extra } : {}),
     },
   };
 }
@@ -280,6 +324,7 @@ export namespace FetchFriendListPage {
       {
         command,
         subCommand,
+        captureUnknown: true,
         reqSchema: reqWithMetricsSchema,
         respSchema: respWithMetricsSchema,
         serialize,

@@ -11,7 +11,14 @@
  *   `BuddyExtIntimacyCodec::Decode` 直接返回、不清空旧缓存，故解码器省略 `intimacyScore`。
  */
 
-import { decode, encode, message } from '../../protobuf';
+import {
+  decode,
+  encode,
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 
 /** `{ tag 1: 1, tag 2: 1, tag 4: "latest" }` */
 export const FRIEND_MUTUAL_MARK_REQ_BYTES = Uint8Array.from([
@@ -34,11 +41,15 @@ export const FRIEND_LIST_RAW_ADDITIONAL = message([
 
 const MUTUAL_MARK_ITEM_SCHEMA = message([
   { name: 'id', tag: 1, type: 'uint32' },
+  { name: 'level', tag: 2, type: 'uint32' },
+  { name: 'days', tag: 6, type: 'uint32' },
+  { name: 'typeName', tag: 12, type: 'string' },
   { name: 'flag', tag: 29, type: 'uint32' },
 ]);
 
 const MUTUAL_MARK_LIST_SCHEMA = message([
   { name: 'items', tag: 1, type: MUTUAL_MARK_ITEM_SCHEMA, repeated: true },
+  { name: 'sortInfo', tag: 2, type: 'bytes' },
 ]);
 
 const FRIEND_SCORE_SCHEMA = message([{ name: 'score', tag: 1, type: 'uint64' }]);
@@ -51,6 +62,18 @@ const MUTUAL_MARK_LAYER_SCHEMA = message([
 const INTIMACY_LAYER_SCHEMA = message([{ name: 'score', tag: 3, type: 'double' }]);
 
 const INTIMATE_FLAG_BIT = 0x08;
+const ALT_FLAG_BIT = 0x40;
+
+export interface FriendMutualMarkItem {
+  id: number;
+  level?: number;
+  days?: number;
+  typeName?: string;
+  flag: number;
+  isIntimate: boolean;
+  flagBit6?: boolean;
+  unmapped?: UnmappedFields;
+}
 
 export interface FriendExtMetrics {
   /** `profile_info_v6.20070` 密友值；仅当响应包含 `type=6` 时出现（`tag 2` 为空时为 `0`）。 */
@@ -59,8 +82,14 @@ export interface FriendExtMetrics {
   isIntimate?: boolean;
   /** `profile_info_v6.20072`：`field 29 & 0x08` 的亲密互动标识 ID 列表。 */
   intimateMarkIds?: number[];
+  /** `type=6` 完整互动标识列表（含等级、连续天数、类型名及未具名字段）。 */
+  mutualMarks?: FriendMutualMarkItem[];
+  /** `type=6` `tag 1.2` 排序信息原始字节。 */
+  sortInfo?: Uint8Array;
   /** `profile_info_v6.20083` 亲密度；仅当 `type=8` 实际返回 `tag 3` 时出现，缺省不表示清零。 */
   intimacyScore?: number;
+  /** `type=6` / `type=8` 响应中尚未具名的临时 wire 字段。 */
+  unmapped?: UnmappedFields;
 }
 
 /** 构造 `0xfd4_1` 请求中 `type=6` 与 `type=8` 两个原始 body 项。 */
@@ -97,6 +126,7 @@ export function decodeFriendMetrics(
 ): FriendExtMetrics | undefined {
   const out: FriendExtMetrics = {};
   let hasAny = false;
+  let unmapped: UnmappedFields | undefined;
 
   for (const raw of additional) {
     if (!raw || typeof raw !== 'object') continue;
@@ -106,7 +136,7 @@ export function decodeFriendMetrics(
     if (!(layer instanceof Uint8Array)) continue;
 
     if (type === 6) {
-      const decoded = decode(MUTUAL_MARK_LAYER_SCHEMA, layer);
+      const decoded = decode(MUTUAL_MARK_LAYER_SCHEMA, layer, { captureUnknown: true });
       const scoreInfo = decoded.scoreInfo as Record<string, unknown> | undefined;
       // 仅当 tag 2 存在但 tag 1 缺失（为空）时才表示密友值为 0；若 uint64 溢出 JS 安全整数则省略，避免误清零。
       const parsedScore =
@@ -119,19 +149,43 @@ export function decodeFriendMetrics(
       const marks = decoded.marks as Record<string, unknown> | undefined;
       const items = (marks?.items as Record<string, unknown>[] | undefined) ?? [];
       const intimateMarkIds: number[] = [];
+      const mutualMarks: FriendMutualMarkItem[] = [];
       for (const item of items) {
         const flag = typeof item.flag === 'number' ? item.flag : 0;
-        if ((flag & INTIMATE_FLAG_BIT) === 0) continue;
         const id = toSafeUint(item.id);
-        if (id !== undefined) intimateMarkIds.push(id);
+        const isIntimate = (flag & INTIMATE_FLAG_BIT) !== 0;
+        if (isIntimate && id !== undefined) intimateMarkIds.push(id);
+        if (id !== undefined) {
+          const itemUnmapped = extractUnknownFields(item);
+          const mark: FriendMutualMarkItem = {
+            id,
+            flag,
+            isIntimate,
+          };
+          if (typeof item.level === 'number') mark.level = item.level;
+          if (typeof item.days === 'number') mark.days = item.days;
+          if (typeof item.typeName === 'string' && item.typeName) mark.typeName = item.typeName;
+          if ((flag & ALT_FLAG_BIT) !== 0) mark.flagBit6 = true;
+          if (itemUnmapped) mark.unmapped = itemUnmapped;
+          mutualMarks.push(mark);
+        }
       }
       out.isIntimate = intimateMarkIds.length > 0;
       out.intimateMarkIds = intimateMarkIds;
+      if (mutualMarks.length > 0) out.mutualMarks = mutualMarks;
+      if (marks?.sortInfo instanceof Uint8Array && marks.sortInfo.length > 0)
+        out.sortInfo = marks.sortInfo;
+      unmapped = mergeUnmapped(
+        unmapped,
+        extractUnknownFields(decoded, 'type6_'),
+        extractUnknownFields(marks, 'type6_marks_'),
+        extractUnknownFields(scoreInfo, 'type6_score_'),
+      );
       hasAny = true;
     } else if (type === 8) {
       if (layer.length === 0) continue;
       // 缺 tag 3、非有限或超出 JS 安全整数范围的 double 均保持省略，不写 0 覆盖旧缓存。
-      const decoded = decode(INTIMACY_LAYER_SCHEMA, layer);
+      const decoded = decode(INTIMACY_LAYER_SCHEMA, layer, { captureUnknown: true });
       const rawScore = decoded.score;
       if (typeof rawScore === 'number' && Number.isFinite(rawScore) && rawScore >= 0) {
         const truncated = Math.trunc(rawScore);
@@ -140,8 +194,14 @@ export function decodeFriendMetrics(
           hasAny = true;
         }
       }
+      const u8 = extractUnknownFields(decoded, 'type8_');
+      if (u8) {
+        unmapped = mergeUnmapped(unmapped, u8);
+        hasAny = true;
+      }
     }
   }
 
+  if (unmapped) out.unmapped = unmapped;
   return hasAny ? out : undefined;
 }

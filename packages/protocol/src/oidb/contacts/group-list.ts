@@ -5,14 +5,19 @@
  * （2026-11-13），改为 WeqBot 的 `message()` schema 写法。
  *
  * `config` 是个布尔开关表，告诉服务端「要点哪些字段」。全开时群很多的账号会
- * 撞上命名管道写缓冲上限，所以保留 SnowLuma 的取舍：
- * `field5002` / `field5003` 关掉，`config2` 只开 `remark`。
+ * 撞上命名管道写缓冲上限，所以 `field5002` / `field5003` 保持关闭；`config2` 仅开
+ * `role(2)` / `remark(3)` / `selfMuteUntil(4)` / `messagePolicy(7)` 等轻量个人项。
  *
  * 签名：0xfe5_2 在 WeQ 的 SIGN_RULES 里是 `non-linux`（Linux 不签），
  * **三端待复核**。
  */
 
-import { message } from '../../protobuf';
+import {
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import { invokeOidb, type OidbSpec } from '../invoke';
 import { toInt } from '../shared';
 import type { OidbNative } from '../../transport';
@@ -25,13 +30,20 @@ const GROUP_INFO = message([
   { name: 'memberMax', tag: 3, type: 'uint32' },
   { name: 'memberCount', tag: 4, type: 'uint32' },
   { name: 'groupName', tag: 5, type: 'string' },
+  { name: 'topTime', tag: 9, type: 'uint32' },
   { name: 'shutUpAllTimestamp', tag: 10, type: 'uint32' },
   { name: 'description', tag: 18, type: 'string' },
   { name: 'question', tag: 19, type: 'string' },
+  { name: 'richDescription', tag: 21, type: 'string' },
   { name: 'announcement', tag: 30, type: 'string' },
 ]);
 
-const GROUP_CUSTOM_INFO = message([{ name: 'remark', tag: 3, type: 'string' }]);
+const GROUP_CUSTOM_INFO = message([
+  { name: 'role', tag: 2, type: 'uint32' },
+  { name: 'remark', tag: 3, type: 'string' },
+  { name: 'selfMuteUntil', tag: 4, type: 'uint32' },
+  { name: 'messagePolicy', tag: 7, type: 'uint32' },
+]);
 
 const GROUP = message([
   { name: 'groupUin', tag: 3, type: 'uint32' },
@@ -60,6 +72,7 @@ const GROUP_LIST_CONFIG1 = message([
   { name: 'field18', tag: 18, type: 'bool' },
   { name: 'question', tag: 19, type: 'bool' },
   { name: 'field20', tag: 20, type: 'bool' },
+  { name: 'richDescription', tag: 21, type: 'bool' },
   { name: 'field22', tag: 22, type: 'bool' },
   { name: 'field23', tag: 23, type: 'bool' },
   { name: 'field24', tag: 24, type: 'bool' },
@@ -114,11 +127,24 @@ export interface GroupInfo {
   shutUpAllTimestamp: number;
   /** 机器人侧给群设置的备注。 */
   remark: string;
+  /** 群置顶时间（`config1.tag 9`）。 */
+  topTime?: number;
+  /** 富文本群简介（`config1.tag 21`）。 */
+  richDescription?: string;
+  /** 本人在群内身份（`config2.tag 2`）。 */
+  role?: number;
+  /** 本人被禁言到期时间（`config2.tag 4`）。 */
+  selfMuteUntil?: number;
+  /** 本人消息提醒策略原始值（`config2.tag 7`）。 */
+  messagePolicy?: number;
+  /** `0xFE5_2` 中尚未具名的临时 wire 字段（`info_*` / `custom_*` / `group_*`）。 */
+  unmapped?: UnmappedFields;
 }
 
 export namespace FetchGroupList {
   export const command = 0xfe5;
   export const subCommand = 2;
+  export const captureUnknown = true;
 
   export const reqSchema = GROUP_LIST_REQ;
   export const respSchema = GROUP_LIST_RESP;
@@ -147,6 +173,7 @@ export namespace FetchGroupList {
           field18: allTrue,
           question: allTrue,
           field20: allTrue,
+          richDescription: allTrue,
           field22: allTrue,
           field23: allTrue,
           field24: allTrue,
@@ -165,12 +192,12 @@ export namespace FetchGroupList {
         },
         config2: {
           field1: false,
-          field2: false,
+          field2: true,
           remark: true,
-          field4: false,
+          field4: true,
           field5: false,
           field6: false,
-          field7: false,
+          field7: true,
           field8: false,
         },
         config3: { field5: allTrue, field6: allTrue },
@@ -183,6 +210,12 @@ export namespace FetchGroupList {
       const info = (raw.info as Record<string, unknown> | undefined) ?? {};
       const owner = (info.groupOwner as Record<string, unknown> | undefined) ?? {};
       const custom = (raw.customInfo as Record<string, unknown> | undefined) ?? {};
+      const unmapped = mergeUnmapped(
+        extractUnknownFields(raw, 'group_'),
+        extractUnknownFields(info, 'info_'),
+        extractUnknownFields(owner, 'owner_'),
+        extractUnknownFields(custom, 'custom_'),
+      );
       return {
         groupId: toInt(raw.groupUin),
         groupName: typeof info.groupName === 'string' ? info.groupName : '',
@@ -195,6 +228,18 @@ export namespace FetchGroupList {
         announcement: typeof info.announcement === 'string' ? info.announcement : '',
         shutUpAllTimestamp: toInt(info.shutUpAllTimestamp),
         remark: typeof custom.remark === 'string' ? custom.remark : '',
+        ...(info.topTime !== undefined ? { topTime: toInt(info.topTime) } : {}),
+        ...(typeof info.richDescription === 'string' && info.richDescription !== ''
+          ? { richDescription: info.richDescription }
+          : {}),
+        ...(custom.role !== undefined ? { role: toInt(custom.role) } : {}),
+        ...(custom.selfMuteUntil !== undefined
+          ? { selfMuteUntil: toInt(custom.selfMuteUntil) }
+          : {}),
+        ...(custom.messagePolicy !== undefined
+          ? { messagePolicy: toInt(custom.messagePolicy) }
+          : {}),
+        ...(unmapped ? { unmapped } : {}),
       };
     });
   }

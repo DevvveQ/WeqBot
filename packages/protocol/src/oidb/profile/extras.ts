@@ -1,4 +1,11 @@
-import { decode, encode, message } from '../../protobuf';
+import {
+  decode,
+  encode,
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import { sendPacket, type TrpcNative } from '../../transport';
 import { invokeLegacyOidb } from '../legacy';
 import { requireUin, responseObject } from '../write-validation';
@@ -36,6 +43,11 @@ export interface ProfileEnergy {
   level: number | null;
   trend: number | null;
   display: number | null;
+  xyId?: number | null;
+  url?: string | null;
+  materialId?: string | null;
+  extInfo?: Uint8Array[];
+  unmapped?: UnmappedFields;
 }
 export interface PersonalityPhoto {
   id: string;
@@ -276,8 +288,12 @@ const energyResponse = message([
       { name: 'score', tag: 1, type: 'int32' },
       { name: 'level', tag: 2, type: 'int32' },
       { name: 'trend', tag: 3, type: 'int32' },
+      { name: 'xyId', tag: 4, type: 'int32' },
+      { name: 'url', tag: 5, type: 'string' },
       { name: 'display', tag: 6, type: 'int32' },
+      { name: 'materialId', tag: 7, type: 'string' },
       { name: 'uin', tag: 8, type: 'int64' },
+      { name: 'extInfo', tag: 9, type: 'bytes', repeated: true },
     ]),
   },
 ]);
@@ -293,15 +309,27 @@ export async function getProfileEnergy(
     'qqvalue.GetQQValue',
     encode(energyRequest, { uin: targetUin }),
   );
-  const response = decode(energyResponse, reply);
+  const response = decode(energyResponse, reply, { captureUnknown: true });
   const value = responseObject(response.value, 'QQ 能量值');
   if (String(value.uin) !== targetUin) throw new Error('QQ 能量值返回目标不匹配');
+  const extInfo = Array.isArray(value.extInfo)
+    ? value.extInfo.filter((item): item is Uint8Array => item instanceof Uint8Array)
+    : [];
+  const unmapped = mergeUnmapped(
+    extractUnknownFields(response),
+    extractUnknownFields(value, 'value_'),
+  );
   return {
     targetUin,
     score: optionalNumber(value.score),
     level: optionalNumber(value.level),
     trend: signedNumber(value.trend),
     display: optionalNumber(value.display),
+    ...(value.xyId !== undefined ? { xyId: signedNumber(value.xyId) } : {}),
+    ...(value.url !== undefined ? { url: optionalText(value.url) } : {}),
+    ...(value.materialId !== undefined ? { materialId: optionalText(value.materialId) } : {}),
+    ...(extInfo.length > 0 ? { extInfo } : {}),
+    ...(unmapped ? { unmapped } : {}),
   };
 }
 

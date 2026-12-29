@@ -1,4 +1,5 @@
 import type { TrpcNative, OidbNative } from '../../transport';
+import type { UnmappedFields } from '../../protobuf';
 import { getCloudProfile } from './cloud-profile';
 import { invokeLegacyOidb } from '../legacy';
 import { requireUin } from '../write-validation';
@@ -29,6 +30,7 @@ export interface ProfileDetailInfo {
   school?: string | null;
   profession?: number | null;
   errors: Partial<Record<ProfileDetailField, string>>;
+  unmapped?: UnmappedFields;
 }
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -69,6 +71,11 @@ export async function getProfileDetails(
   const profession = occupation?.length === 4 ? Buffer.from(occupation).readUInt32BE() : null;
   if (occupation && occupation.length !== 0 && occupation.length !== 4)
     errors.profession = '职业格式无法识别';
+  const knownKeys = new Set<number>([...Object.values(PROFILE_DETAIL_FIELDS), district]);
+  const unmapped: UnmappedFields = {};
+  for (const [k, raw] of values) {
+    if (!knownKeys.has(k)) unmapped[`tlv_${k}`] = raw;
+  }
   return {
     targetUin,
     company: read('company'),
@@ -79,6 +86,7 @@ export async function getProfileDetails(
     school: read('school'),
     profession,
     errors,
+    ...(Object.keys(unmapped).length ? { unmapped } : {}),
   };
 }
 

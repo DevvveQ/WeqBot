@@ -1,5 +1,18 @@
-import { encode, decode, message } from '../../protobuf';
+import {
+  encode,
+  decode,
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import { GetUserQqLevel } from './get-user-qq-level';
+import {
+  decodePublicProfile,
+  PUBLIC_PROFILE_KEYS,
+  type PublicProfileFields,
+} from '../contacts/public-profile';
+import { decodeQqRegion, formatQqRegion, QQ_REGIONS } from './editable-profile';
 import { sendOidb, type PacketNative, type OidbNative, type TrpcNative } from '../../transport';
 import { requireUin, responseObject } from '../write-validation';
 import { invokeLegacyOidb } from '../legacy';
@@ -54,32 +67,125 @@ export async function getCloudProfile(nt: OidbNative, pid: number, uin: string, 
           keys: keys.map((key) => ({ key })),
         }),
       }),
+      { captureUnknown: true },
     ).body,
     '云端资料',
   );
   if (!uidForm && body.uin !== undefined && String(body.uin) !== uin)
     throw new Error('云端资料号码不匹配');
   if (uidForm && body.uid !== undefined && body.uid !== uin) throw new Error('云端资料 UID 不匹配');
-  const props = responseObject(body.properties, '云端资料属性');
+  const props =
+    body.properties === undefined ? {} : responseObject(body.properties, '云端资料属性');
   const numbers = new Map<number, number>();
   const bytes = new Map<number, Uint8Array>();
   for (const raw of (props.numbers ?? []) as unknown[]) {
     const row = responseObject(raw, '数字属性');
-    if (typeof row.key !== 'number' || typeof row.value !== 'number' || numbers.has(row.key))
+    const value = row.value === undefined ? 0 : row.value;
+    if (typeof row.key !== 'number' || typeof value !== 'number' || numbers.has(row.key))
       throw new Error('云端数字属性异常');
-    numbers.set(row.key, row.value);
+    numbers.set(row.key, value);
   }
   for (const raw of (props.bytes ?? []) as unknown[]) {
     const row = responseObject(raw, '字节属性');
-    if (typeof row.key !== 'number' || !(row.value instanceof Uint8Array) || bytes.has(row.key))
+    const value = row.value === undefined ? new Uint8Array() : row.value;
+    if (typeof row.key !== 'number' || !(value instanceof Uint8Array) || bytes.has(row.key))
       throw new Error('云端字节属性异常');
-    bytes.set(row.key, row.value);
+    bytes.set(row.key, value);
   }
+  const unmapped = mergeUnmapped(
+    extractUnknownFields(body, 'body_'),
+    extractUnknownFields(props, 'props_'),
+  );
   return {
     uid: typeof body.uid === 'string' ? body.uid : null,
     uin: typeof body.uin === 'number' && body.uin > 0 ? String(body.uin) : null,
     numbers,
     bytes,
+    ...(unmapped ? { unmapped } : {}),
+  };
+}
+
+/** `0xFE1_2` 完整云端公开资料查询 key 集（含等级、签名、备注、所在地 20032、会员、权限图标等）。 */
+export const FULL_CLOUD_PROFILE_KEYS = [
+  ...new Set([101, 102, 103, 105, 20002, 20032, 27394, ...PUBLIC_PROFILE_KEYS]),
+] as const;
+
+const KNOWN_CLOUD_BYTE_KEYS = new Set([
+  101, 102, 103, 107, 20002, 20003, 20004, 20011, 20016, 20020, 20021, 20031, 20032, 27394,
+]);
+const KNOWN_CLOUD_NUMBER_KEYS = new Set([105, 20009, 20037, 41756, 41757, 42241]);
+
+export interface FullCloudProfile extends PublicProfileFields {
+  uid: string | null;
+  uin: string | null;
+  nickname?: string;
+  remark?: string;
+  qid?: string;
+  avatarProto?: Uint8Array;
+  region?: string[] | null;
+  regionText?: string | null;
+  unmapped?: UnmappedFields;
+}
+
+/** 一次 `0xFE1_2` 请求拉取全部已知公开属性并无损留存任何未具名数字/字节属性。 */
+export async function fetchFullCloudProfile(
+  nt: OidbNative,
+  pid: number,
+  target: string,
+  keys: readonly number[] = FULL_CLOUD_PROFILE_KEYS,
+): Promise<FullCloudProfile> {
+  const data = await getCloudProfile(nt, pid, target, [...keys]);
+  const utf8 = new TextDecoder('utf-8', { fatal: false });
+  const extra: UnmappedFields = {};
+  let base: PublicProfileFields = {};
+  try {
+    base = decodePublicProfile(data.bytes, data.numbers);
+  } catch {
+    // 单个扩展字段（如 107 权限图标或非 UTF-8 文本）异常时不拖垮整条资料与 QQ 等级。
+    const safeBytes = new Map<number, Uint8Array>();
+    for (const [k, v] of data.bytes) {
+      if (k === 107) {
+        extra.bytes_107 = v;
+        continue;
+      }
+      safeBytes.set(k, v);
+    }
+    try {
+      base = decodePublicProfile(safeBytes, data.numbers);
+    } catch {
+      const level = data.numbers.get(105);
+      if (level !== undefined && Number.isInteger(level) && level >= 0) base = { level };
+      for (const [k, v] of data.bytes) {
+        if (k !== 101 && k !== 103 && k !== 20002 && k !== 20032 && k !== 27394)
+          extra[`bytes_${k}`] = v;
+      }
+    }
+  }
+  for (const [k, v] of data.numbers) {
+    if (!KNOWN_CLOUD_NUMBER_KEYS.has(k)) extra[`num_${k}`] = v;
+  }
+  for (const [k, v] of data.bytes) {
+    if (!KNOWN_CLOUD_BYTE_KEYS.has(k)) extra[`bytes_${k}`] = v;
+  }
+  const regionRaw = data.bytes.get(20032);
+  let region: string[] | null | undefined;
+  if (regionRaw !== undefined) {
+    region = decodeQqRegion(regionRaw);
+    if (region === null && regionRaw.length > 0) extra.bytes_20032 = regionRaw;
+  }
+  const unmapped = mergeUnmapped(data.unmapped, Object.keys(extra).length ? extra : undefined);
+  return {
+    uid: data.uid,
+    uin: data.uin,
+    ...base,
+    ...(data.bytes.has(20002) ? { nickname: utf8.decode(data.bytes.get(20002)!) } : {}),
+    ...(data.bytes.has(103) ? { remark: utf8.decode(data.bytes.get(103)!) } : {}),
+    ...(data.bytes.has(27394) ? { qid: utf8.decode(data.bytes.get(27394)!) } : {}),
+    ...(data.bytes.has(101) ? { avatarProto: data.bytes.get(101)! } : {}),
+    ...(region !== undefined
+      ? { region, regionText: region ? formatQqRegion(region, QQ_REGIONS) : null }
+      : {}),
+    ...(unmapped ? { unmapped } : {}),
   };
 }
 
@@ -146,6 +252,17 @@ export const commonGroupsResponse = message([
     ]),
   },
 ]);
+export interface CommonDnaItem {
+  type?: number;
+  icon?: string;
+  wording?: string;
+  viceTitle?: string;
+  link?: string;
+  linkWording?: string;
+  linkColour?: string;
+  unmapped?: UnmappedFields;
+}
+
 const commonAttributesResponse = message([
   ...commonGroupsResponse.fields,
   {
@@ -154,7 +271,12 @@ const commonAttributesResponse = message([
     repeated: true,
     type: message([
       { name: 'type', tag: 1, type: 'uint32' },
+      { name: 'icon', tag: 2, type: 'string' },
       { name: 'wording', tag: 3, type: 'string' },
+      { name: 'viceTitle', tag: 4, type: 'string' },
+      { name: 'link', tag: 5, type: 'string' },
+      { name: 'linkWording', tag: 6, type: 'string' },
+      { name: 'linkColour', tag: 7, type: 'string' },
     ]),
   },
 ]);
@@ -182,6 +304,7 @@ async function readCommonProfile(
       encode(commonGroupsRequest, { from, to, qzoneDna: true, newDna: false }),
       { clientVersion },
     ),
+    { captureUnknown: true },
   );
   if (
     (response.from !== undefined && response.from !== from) ||
@@ -240,12 +363,33 @@ export async function getCommonAttributes(
     clientVersion,
     commonAttributesResponse,
   );
-  const attributes = response.attributes as Array<{ type?: number; wording?: string }> | undefined;
+  const attributes = response.attributes as Array<Record<string, unknown>> | undefined;
   let friendCount: number | null = null;
+  const dnaItems: CommonDnaItem[] = [];
   if (response.from === BigInt(self) && response.to === BigInt(target)) {
     let present = false;
     const counts = new Set<number>();
-    for (const { type, wording } of attributes ?? []) {
+    for (const rawAttr of attributes ?? []) {
+      const type = typeof rawAttr.type === 'number' ? rawAttr.type : undefined;
+      const wording = typeof rawAttr.wording === 'string' ? rawAttr.wording : undefined;
+      const itemUnmapped = extractUnknownFields(rawAttr);
+      const item: CommonDnaItem = {
+        ...(type !== undefined ? { type } : {}),
+        ...(typeof rawAttr.icon === 'string' && rawAttr.icon ? { icon: rawAttr.icon } : {}),
+        ...(wording !== undefined ? { wording } : {}),
+        ...(typeof rawAttr.viceTitle === 'string' && rawAttr.viceTitle
+          ? { viceTitle: rawAttr.viceTitle }
+          : {}),
+        ...(typeof rawAttr.link === 'string' && rawAttr.link ? { link: rawAttr.link } : {}),
+        ...(typeof rawAttr.linkWording === 'string' && rawAttr.linkWording
+          ? { linkWording: rawAttr.linkWording }
+          : {}),
+        ...(typeof rawAttr.linkColour === 'string' && rawAttr.linkColour
+          ? { linkColour: rawAttr.linkColour }
+          : {}),
+        ...(itemUnmapped ? { unmapped: itemUnmapped } : {}),
+      };
+      if (Object.keys(item).length > 0) dnaItems.push(item);
       if (type !== 7) continue;
       present = true;
       if (wording === undefined) continue;
@@ -256,9 +400,38 @@ export async function getCommonAttributes(
     if (!present) friendCount = 0;
     else if (counts.size === 1) friendCount = counts.values().next().value ?? null;
   }
+  const info =
+    response.info && typeof response.info === 'object'
+      ? (response.info as Record<string, unknown>)
+      : undefined;
+  let recentGroup: { groupCode: string; groupUin: string | null; name: string } | undefined;
+  if (info?.recent && typeof info.recent === 'object') {
+    const rawRecent = info.recent as Record<string, unknown>;
+    try {
+      recentGroup = {
+        groupCode: requireUin(String(rawRecent.groupCode)).toString(),
+        groupUin:
+          rawRecent.groupUin === undefined
+            ? null
+            : requireUin(String(rawRecent.groupUin)).toString(),
+        name: typeof rawRecent.name === 'string' ? rawRecent.name : '',
+      };
+    } catch {
+      /* 忽略格式异常的 recent 条目，不影响共同群列表 */
+    }
+  }
+  const unmapped = mergeUnmapped(
+    extractUnknownFields(response),
+    extractUnknownFields(info, 'info_'),
+  );
+  const extras = {
+    ...(recentGroup ? { recentGroup } : {}),
+    ...(dnaItems.length ? { dnaItems } : {}),
+    ...(unmapped ? { unmapped } : {}),
+  };
   try {
-    return { friendCount, groups: readCommonGroupList(response.info) };
+    return { friendCount, groups: readCommonGroupList(response.info), ...extras };
   } catch {
-    return { friendCount, groups: null };
+    return { friendCount, groups: null, ...extras };
   }
 }

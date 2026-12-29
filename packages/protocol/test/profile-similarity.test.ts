@@ -155,6 +155,10 @@ test('一次共同属性查询同时读出共同群和 type 7 的计数', async 
   assert.deepEqual(await getCommonAttributes(nt, 7, '10001', '10002', '7.0.3-54395'), {
     friendCount: 31,
     groups: [{ groupCode: '123', groupUin: null, name: '' }],
+    dnaItems: [
+      { type: 8, wording: '我们有99个共同好友' },
+      { type: 7, wording: '我们有31个共同好友' },
+    ],
   });
   assert.equal(calls.length, 1);
 });
@@ -173,10 +177,9 @@ test('共同属性计数验证身份，支持零并忽略冲突计数', async ()
         }),
       ]),
     );
-    assert.deepEqual(await getCommonAttributes(nt, 7, '10001', '10002', '7.0.3-54395'), {
-      friendCount: expected,
-      groups: null,
-    });
+    const result = await getCommonAttributes(nt, 7, '10001', '10002', '7.0.3-54395');
+    assert.equal(result.friendCount, expected);
+    assert.equal(result.groups, null);
   }
 });
 
@@ -194,9 +197,8 @@ test('双方身份匹配时省略共同好友代表零，损坏条目或身份�
         encode(attributeRecords, { groups: Buffer.from('0a04107b1a00', 'hex'), items }),
       ]),
     );
-    assert.deepEqual(await getCommonAttributes(nt, 7, '10001', '10002', '7.0.3-54395'), {
-      friendCount: expected,
-      groups: [{ groupCode: '123', groupUin: null, name: '' }],
-    });
+    const result = await getCommonAttributes(nt, 7, '10001', '10002', '7.0.3-54395');
+    assert.equal(result.friendCount, expected);
+    assert.deepEqual(result.groups, [{ groupCode: '123', groupUin: null, name: '' }]);
   }
 });

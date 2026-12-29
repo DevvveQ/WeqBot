@@ -1,4 +1,9 @@
-import { message } from '../../protobuf';
+import {
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import { responseObject } from '../write-validation';
 
 export interface GroupPortraitInfo {
@@ -21,6 +26,8 @@ export interface GroupProfileExtras {
     defaultId: number | null;
     pictures: GroupPortraitInfo[];
   } | null;
+  /** `0x88D` `GroupInfo` 回包中尚未具名的临时 wire 字段（按 `tag_<n>` 无损保留）。 */
+  unmapped?: UnmappedFields;
 }
 
 const portraitInfo = message([
@@ -81,6 +88,12 @@ export function parseGroupProfileExtras(row: Record<string, unknown>): GroupProf
       pictures,
     };
   }
+  const unmapped = mergeUnmapped(
+    extractUnknownFields(row),
+    row.portrait && typeof row.portrait === 'object'
+      ? extractUnknownFields(row.portrait as Record<string, unknown>, 'portrait_')
+      : undefined,
+  );
   return {
     joinedAt: joinedAt !== null && joinedAt > 1 ? joinedAt : null,
     grade: optionalNumber(row, 'grade'),
@@ -89,5 +102,6 @@ export function parseGroupProfileExtras(row: Record<string, unknown>): GroupProf
     freezeReason: optionalNumber(row, 'freezeReason'),
     portraitSequence: optionalNumber(row, 'portraitSequence'),
     portrait,
+    ...(unmapped ? { unmapped } : {}),
   };
 }

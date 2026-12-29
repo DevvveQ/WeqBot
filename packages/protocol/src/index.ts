@@ -215,12 +215,23 @@ export type { SetFriendCategoryParams } from './oidb/set-friend-category';
 export { GetFriendSnsPage, type FriendSnsPage } from './oidb/get-friend-sns';
 export {
   getCloudProfile,
+  fetchFullCloudProfile,
+  FULL_CLOUD_PROFILE_KEYS,
   getCommonAttributes,
   getCommonFriendCount,
   getCommonGroups,
   cloudProfileResponse,
   commonGroupsResponse,
+  type FullCloudProfile,
+  type CommonDnaItem,
 } from './oidb/profile/cloud-profile';
+export {
+  UNKNOWN_FIELDS_KEY,
+  extractUnknownFields,
+  mergeUnmapped,
+  type UnknownWireValue,
+  type UnmappedFields,
+} from './protobuf';
 export { getFriendClue, FRIEND_CLUE_COMMAND, type FriendClue } from './oidb/profile/friend-clue';
 export {
   QQ_REGIONS,

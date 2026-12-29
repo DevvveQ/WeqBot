@@ -1,4 +1,11 @@
-import { decode, encode, message } from '../../protobuf';
+import {
+  decode,
+  encode,
+  extractUnknownFields,
+  mergeUnmapped,
+  message,
+  type UnmappedFields,
+} from '../../protobuf';
 import type { TrpcNative } from '../../transport';
 import { invokeLegacyOidb } from '../legacy';
 import { requireUin, responseObject } from '../write-validation';
@@ -21,10 +28,12 @@ export interface ProfileEducationRecord {
   hidden: number | null;
   verifyStatus: number | null;
   verifyType: number | null;
+  unmapped?: UnmappedFields;
 }
 export interface ProfileEducationHistory {
   targetUin: string;
   items: ProfileEducationRecord[];
+  unmapped?: UnmappedFields;
 }
 const uint = (name: string, tag: number) => ({ name, tag, type: 'uint32' as const });
 const text = (name: string, tag: number) => ({ name, tag, type: 'string' as const });
@@ -86,16 +95,21 @@ export async function getEducationHistory(
     encode(request, { uin, category: 0 }),
     { strict: true },
   );
-  const decoded = decode(response, body, { strict: true });
+  const decoded = decode(response, body, { strict: true, captureUnknown: true });
   // 官方在成功空响应中允许省略整个 EduHis，不将传输／业务错误降级为空列表。
   const history =
     decoded.history === undefined ? null : responseObject(decoded.history, '教育经历');
   const rows = history?.items ?? [];
   if (!Array.isArray(rows)) throw new Error('教育经历列表无效');
+  const unmapped = mergeUnmapped(
+    extractUnknownFields(decoded),
+    extractUnknownFields(history ?? undefined, 'history_'),
+  );
   return {
     targetUin,
     items: rows.map((raw): ProfileEducationRecord => {
       const row = responseObject(raw, '教育经历条目');
+      const itemUnmapped = extractUnknownFields(row);
       return {
         index: number(row.index),
         category: number(row.category),
@@ -114,7 +128,9 @@ export async function getEducationHistory(
         hidden: number(row.hidden),
         verifyStatus: number(row.verifyStatus),
         verifyType: number(row.verifyType),
+        ...(itemUnmapped ? { unmapped: itemUnmapped } : {}),
       };
     }),
+    ...(unmapped ? { unmapped } : {}),
   };
 }

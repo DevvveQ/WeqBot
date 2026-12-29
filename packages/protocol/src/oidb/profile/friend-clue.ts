@@ -1,4 +1,4 @@
-import { decode, encode, message } from '../../protobuf';
+import { decode, encode, message, type UnmappedFields } from '../../protobuf';
 import { walkProto } from '../../msg/dump';
 import { sendPacket, type TrpcNative } from '../../transport';
 import { requireUin, responseObject } from '../write-validation';
@@ -25,7 +25,20 @@ export interface FriendClue {
   sourceGroupCode: string | null;
   canOpenSourceGroup: boolean | null;
   verificationMessage: string | null;
+  /** 响应 JSON 中除已知字段外的其他键值（按 `json_<key>` 无损保留）。 */
+  unmapped?: UnmappedFields;
 }
+
+const KNOWN_FRIEND_CLUE_JSON_KEYS = new Set([
+  'ErrorCode',
+  'uint64_friend_uin',
+  'uint64_add_frd_time',
+  'uint32_add_frd_type',
+  'uint64_group_id',
+  'bool_group_jump',
+  'str_add_frd_source_wording',
+  'str_add_frd_message',
+]);
 
 function integer(value: unknown, name: string, maximum: number): number | null {
   if (value === undefined || value === null) return null;
@@ -107,6 +120,10 @@ export async function getFriendClue(
   const canOpenSourceGroup = data.bool_group_jump;
   if (canOpenSourceGroup !== undefined && typeof canOpenSourceGroup !== 'boolean')
     throw new Error('好友线索来源群状态无效');
+  const unmapped: UnmappedFields = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (!KNOWN_FRIEND_CLUE_JSON_KEYS.has(k) && v !== undefined) unmapped[`json_${k}`] = v;
+  }
   return {
     targetUin,
     addedAt: addedAt || null,
@@ -116,5 +133,6 @@ export async function getFriendClue(
     sourceGroupCode,
     canOpenSourceGroup: canOpenSourceGroup ?? null,
     verificationMessage: text(data.str_add_frd_message),
+    ...(Object.keys(unmapped).length ? { unmapped } : {}),
   };
 }
