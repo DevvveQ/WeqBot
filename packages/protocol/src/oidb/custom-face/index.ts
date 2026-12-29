@@ -88,7 +88,14 @@ export interface FetchCustomFaceListParams {
   selfUin: number | string;
 }
 
-export namespace FetchCustomFaceList {
+export interface CustomFaceListResult {
+  faceIds: string[];
+  /** 服务端下发的业务目录名（`item.category` / tag 3，通常为 `qq_expression`），用于拼装 `p.qpic.cn` 原图地址。 */
+  bid: string;
+  totalCount: number;
+}
+
+export namespace FetchCustomFaceListWithMeta {
   export const cmd = FACEROAM_CMD;
   /** 真机实测不会签名（scripts/probe-sign.ts）。 */
   export const reqSchema = FACEROAM_REQ;
@@ -103,11 +110,41 @@ export namespace FetchCustomFaceList {
     field6: 1,
   });
 
-  export const deserialize = (body: Record<string, unknown>): string[] => {
+  export const deserialize = (body: Record<string, unknown>): CustomFaceListResult => {
     assertFaceRetCode('拉取收藏表情', body);
     const item = (body.item ?? {}) as Record<string, unknown>;
-    return (item.faceIds as string[] | undefined) ?? [];
+    return {
+      faceIds: (item.faceIds as string[] | undefined) ?? [],
+      bid: typeof item.category === 'string' ? item.category.trim() : '',
+      totalCount: toInt(item.totalCount),
+    };
   };
+
+  export const invoke = (
+    nt: TrpcNative,
+    pid: number,
+    params: Params,
+  ): Promise<CustomFaceListResult> =>
+    invokeTrpc(
+      nt,
+      pid,
+      FetchCustomFaceListWithMeta as TrpcSpec<Params, CustomFaceListResult>,
+      params,
+    );
+}
+
+export namespace FetchCustomFaceList {
+  export const cmd = FACEROAM_CMD;
+  /** 真机实测不会签名（scripts/probe-sign.ts）。 */
+  export const reqSchema = FACEROAM_REQ;
+  export const respSchema = FACEROAM_RESP;
+
+  export type Params = FetchCustomFaceListParams;
+
+  export const serialize = FetchCustomFaceListWithMeta.serialize;
+
+  export const deserialize = (body: Record<string, unknown>): string[] =>
+    FetchCustomFaceListWithMeta.deserialize(body).faceIds;
 
   export const invoke = (nt: TrpcNative, pid: number, params: Params): Promise<string[]> =>
     invokeTrpc(nt, pid, FetchCustomFaceList as TrpcSpec<Params, string[]>, params);
@@ -420,6 +457,58 @@ function createMd5(bytes: Uint8Array): Uint8Array {
 /** emojiId 由 `<uin>_0_0_0_<MD5 大写 hex>_0_0` 构成，上传成功后返回。 */
 export function customFaceId(selfUin: number | string, md5: Uint8Array): string {
   return `${selfUinText(selfUin)}_0_0_0_${bytesToHex(md5).toUpperCase()}_0_0`;
+}
+
+export interface CustomFaceMeta {
+  emojiId: string;
+  uin: string;
+  epId: string;
+  eId: string;
+  isMarketEmoji: boolean;
+  md5: string;
+}
+
+const SAFE_FACE_SEGMENT = /^[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * 解析官方 7 段式收藏表情 id（与 QQNT `emoji_fav_helper.cpp::ParseSvrResId` 对齐）：
+ * `<uin>_<epId>_<eId>_<flag>_<MD5>_<ext1>_<ext2>`。
+ */
+export function parseCustomFaceMeta(emojiId: string): CustomFaceMeta | null {
+  const text = String(emojiId ?? '').trim();
+  if (!text) return null;
+  const parts = text.split('_');
+  if (parts.length !== 7) return null;
+  const [uin, epId, eId, flag, md5, ext1, ext2] = parts;
+  if (!uin || !/^[1-9]\d*$/.test(uin)) return null;
+  if (!epId || !SAFE_FACE_SEGMENT.test(epId)) return null;
+  if (!eId || !SAFE_FACE_SEGMENT.test(eId)) return null;
+  if (flag === undefined || !/^\d+$/.test(flag)) return null;
+  if (!md5 || !/^[0-9A-Fa-f]{32}$/.test(md5)) return null;
+  if (!ext1 || !SAFE_FACE_SEGMENT.test(ext1)) return null;
+  if (!ext2 || !SAFE_FACE_SEGMENT.test(ext2)) return null;
+  return {
+    emojiId: text,
+    uin,
+    epId,
+    eId,
+    isMarketEmoji: flag === '1',
+    md5: md5.toUpperCase(),
+  };
+}
+
+/**
+ * 按 QQNT `emoji_fav_helper.cpp::ParseSvrResId` 公式构造收藏表情原图地址：
+ * `https://p.qpic.cn/<bid>/<parts[0]>/<emojiId>/0`。
+ *
+ * `bid` 来自 `Faceroam.OpReq` 响应的 `item.category`（通常为 `qq_expression`）。
+ */
+export function customFaceRemoteUrl(emojiId: string, bid: string): string | null {
+  const cleanBid = String(bid ?? '').trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(cleanBid)) return null;
+  const meta = parseCustomFaceMeta(emojiId);
+  if (!meta) return null;
+  return `https://p.qpic.cn/${cleanBid}/${meta.uin}/${meta.emojiId}/0`;
 }
 
 /**

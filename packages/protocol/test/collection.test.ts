@@ -61,6 +61,11 @@ test('收藏列表：校验信封、映射字段并保留 JSON 形状', async ()
       bodySeen = request.body;
       assert.equal(request.url, 'https://collector.weiyun.com/collector.fcg');
       assert.match(request.headers.Cookie, /vt=27;vi=PSKEY;appid=5004/);
+      assert.equal(
+        Object.keys(request.headers).some((name) => name.toLowerCase() === 'host'),
+        false,
+        'collector 请求不应显式携带 Host 头（Chromium net.fetch 会以 ERR_INVALID_ARGUMENT 拒绝）',
+      );
       return response();
     },
   });

@@ -26,7 +26,6 @@ import {
 import { WebRequestError } from './http';
 
 const ENDPOINT = 'https://collector.weiyun.com/collector.fcg';
-const HOST = 'collector.weiyun.com';
 const OPERATION_ID = 20_000;
 const CONTENT_OPERATION_ID = 20_001;
 const TICKET_TYPE = 27;
@@ -634,7 +633,6 @@ export async function postCollector(params: PostCollectorParams): Promise<Uint8A
       headers: {
         'Content-Type': 'application/octet-stream',
         Cookie: `uin=${params.uin};vt=${TICKET_TYPE};vi=${params.pskey};appid=${APP_ID}`,
-        Host: HOST,
         Range: 'bytes=0-',
       },
       body: params.body,
