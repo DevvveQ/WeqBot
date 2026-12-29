@@ -87,7 +87,8 @@ export function amplitudesFromPcmS16le(
 ): Uint8Array {
   const channels = options.channels ?? 1;
   const bins = options.bins ?? PTT_WAVEFORM_BINS;
-  if (channels < 1 || bins < 1) throw new Error('波形 channels/bins 必须 >= 1');
+  if (!Number.isSafeInteger(channels) || !Number.isSafeInteger(bins) || channels < 1 || bins < 1)
+    throw new Error('波形 channels/bins 必须为正整数');
 
   const frameSize = channels * 2;
   const frames = Math.floor(pcm.length / frameSize);
@@ -157,8 +158,13 @@ export interface PttWaveformBuild {
  * **不抛异常**：波形只是装饰，不值得为它让整条语音发送失败。
  */
 export function buildPttWaveform(source: PttWaveformSource = {}): PttWaveformBuild {
+  const requested = source.bins ?? PTT_WAVEFORM_BINS;
+  // 兜底路径也必须使用有效分段数，否则无效参数会再次抛错或触发巨量分配。
+  const bins =
+    Number.isSafeInteger(requested) && requested > 0 && requested <= 0xffff
+      ? requested
+      : PTT_WAVEFORM_BINS;
   try {
-    const bins = source.bins ?? PTT_WAVEFORM_BINS;
     if (source.wav && source.wav.length > 0) {
       const { pcm, channels } = pcmS16leFromWav(source.wav);
       return {
@@ -178,7 +184,7 @@ export function buildPttWaveform(source: PttWaveformSource = {}): PttWaveformBui
     // 落回 mock（波形是装饰，不因此失败）
   }
   return {
-    bytes: encodePttWaveform(silentWaveform(source.bins ?? PTT_WAVEFORM_BINS)),
+    bytes: encodePttWaveform(silentWaveform(bins)),
     mocked: true,
   };
 }

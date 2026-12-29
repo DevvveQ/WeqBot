@@ -651,6 +651,13 @@ export interface UploadPttResult extends MediaUploadResult {
   waveformMocked: boolean;
 }
 
+/** 按整秒编码。保留未知的零值，正时长的短片与短语音最少一秒。 */
+function mediaDuration(seconds = 0): number {
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 0xffffffff)
+    throw new Error('媒体时长无效');
+  return seconds > 0 ? Math.max(1, Math.round(seconds)) : 0;
+}
+
 /**
  * 上传一段语音，返回 outgoing commonElem.pbElem。
  *
@@ -673,7 +680,7 @@ export async function uploadPttMsgInfo(
   const fileSize = fp ? fp.fileSize : bytes.length;
   // `fileInfo.time` 是 uint32 秒：调用方给的小数（1.6s）在这里四舍五入，
   // 不要让编码器拿到浮点。
-  const duration = Math.round(params.duration ?? 0);
+  const duration = mediaDuration(params.duration);
   const voiceFormat = params.voiceFormat ?? 1;
   // 变声标记：默认 false = 原声（缺省不上 wire，与真机原声那条一致）。
   const voiceChanged = params.voiceChanged === true;
@@ -741,6 +748,7 @@ export async function uploadPttMsgInfo(
 
   const msgInfo = finalizeMediaMsgInfo(upload, {
     pttWaveform: waveform.bytes,
+    duration,
     // 变声标记由客户端决定：服务端不回也得写进去（见 finalizeMediaMsgInfo 的 ptt）。
     ...(voiceChanged ? { ptt: { changeVoice: 1 } } : {}),
   });
@@ -796,6 +804,7 @@ export async function uploadVideoMsgInfo(
   params: UploadVideoParams,
   options: MediaUploadOptions = {},
 ): Promise<MediaUploadResult> {
+  const duration = mediaDuration(params.duration);
   const fp = params.fingerprint;
   // URL 只能整段下载进内存：highway 的流式来源（FileChunkSource）要本地路径。
   // 视频比图片大得多，所以上限单独放宽到 256 MiB（超过就明确报错，不做虚假的分片）。
@@ -855,7 +864,7 @@ export async function uploadVideoMsgInfo(
           type: { type: 2, picFormat: 0, videoFormat: 0, voiceFormat: 0 },
           width: target.isGroup ? width : 0,
           height: target.isGroup ? height : 0,
-          time: Math.round(params.duration ?? 0),
+          time: duration,
           original: 0,
         },
         subFileType: 0,
@@ -921,10 +930,10 @@ export async function uploadVideoMsgInfo(
   // 泡泡消息与普通视频共用整条上传管线，只在最终拼 msgInfo 时补
   // `extBizInfo.bubble`（模板名）并把 commonElem.businessType 换成 14。
   const bubble = options.bubble === true;
-  const msgInfo = finalizeMediaMsgInfo(
-    upload,
-    bubble ? { bubbleTemplate: options.bubbleTemplate ?? DEFAULT_BUBBLE_TEMPLATE } : {},
-  );
+  const msgInfo = finalizeMediaMsgInfo(upload, {
+    duration,
+    ...(bubble ? { bubbleTemplate: options.bubbleTemplate ?? DEFAULT_BUBBLE_TEMPLATE } : {}),
+  });
   return toResult(upload, msgInfo, {
     businessType: bubble
       ? RICH_MEDIA_BUSINESS_TYPE.bubbleVideo

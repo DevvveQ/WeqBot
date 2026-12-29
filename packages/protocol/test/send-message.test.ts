@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NTV2_UPLOAD_REQ_TOP, NTV2_UPLOAD_RESP_TOP } from '../src/highway/ntv2-schemas';
+import {
+  NTV2_UPLOAD_REQ_TOP,
+  NTV2_UPLOAD_RESP_TOP,
+  UPLOAD_MSG_INFO,
+  PTT_WAVEFORM,
+} from '../src/highway/ntv2-schemas';
+import { decodePttWaveform, buildPttWaveform } from '../src/highway/ptt-waveform';
 import { decodeMessage, type RawMessageBody } from '../src/msg/decode';
 import { MSG_CONTENT, PUSH_MSG_BODY } from '../src/msg/schemas';
 import { buildSendRequest, buildSendRequestWithMedia } from '../src/msg/send';
 import { buildSendElemsWithMedia } from '../src/msg/send-elements';
 import { QFACE_EXTRA, ROUTING_HEAD, SEND_MESSAGE_REQUEST } from '../src/msg/send-schemas';
 import { decode, encode } from '../src/protobuf';
+
+type DecodedOutgoingBody = {
+  richText?: {
+    elems?: Array<
+      Record<string, unknown> & {
+        commonElem?: { serviceType?: number; businessType?: number; pbElem?: Uint8Array };
+        replyElement?: { origMsgSeq?: number[]; origElementsRaw?: Uint8Array[] };
+      }
+    >;
+  };
+};
 
 test('PbSendMsg 私聊纯文本按 QQ 编码 UID 路由、零值与装扮元素', async () => {
   const params = {
@@ -149,7 +166,7 @@ test('四枚分歧超级表情发送目录贴纸 8，并与真实收包字段对
     clientSequence: 5,
     random: 7,
   });
-  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody;
+  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody as DecodedOutgoingBody;
   const elems = (body?.richText?.elems ?? []).filter((elem) => elem.commonElem?.serviceType === 37);
   assert.equal(elems.length, cases.length);
   for (const [index, item] of cases.entries()) {
@@ -460,7 +477,7 @@ test('引用元素支持单独裸发送并过滤无法编码的空原消息预�
     random: 11,
     msgFlag: 123,
   });
-  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody as RawMessageBody['body'];
+  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody as DecodedOutgoingBody;
   const elems = body?.richText?.elems ?? [];
   // 群聊非纯文本默认在正文前写入 generalFlags 与 bubble 两个装扮元素。
   assert.equal(elems.length, 3);
@@ -468,4 +485,152 @@ test('引用元素支持单独裸发送并过滤无法编码的空原消息预�
   assert.ok(elems[1]?.bubble);
   assert.equal(elems[2]?.replyElement?.origMsgSeq?.[0], 4786);
   assert.equal(elems[2]?.replyElement?.origElementsRaw?.length, 1);
+});
+
+// 将本机生成的上传描述回显给发送器。只在进程中走编解码，不发送音视频文件。
+type UploadDescription = {
+  uploadInfo: { fileInfo: Record<string, unknown> }[];
+  extBizInfo?: {
+    ptt?: { waveform?: Uint8Array; bytesGeneralFlags?: Uint8Array; changeVoice?: number };
+  };
+};
+const mediaTargets = [
+  { userUin: 20002, userUid: 'u_friend' },
+  { groupId: 654321 },
+  { groupTemp: { groupUin: 654321, toUid: 'u_temp_peer' } },
+] as const;
+
+async function mediaEcho(
+  target: (typeof mediaTargets)[number],
+  kind: 'record' | 'video' | 'bubbleVideo',
+  duration: number,
+  responseTime?: number | null,
+) {
+  const attempts: UploadDescription[] = [];
+  const nt = {
+    async sendOidbPacket(_id: number, _cmd: number, _sub: number, bytes: Uint8Array) {
+      const { upload } = decode(NTV2_UPLOAD_REQ_TOP, bytes) as { upload: UploadDescription };
+      attempts.push(upload);
+      const msgInfoBody = upload.uploadInfo.map(({ fileInfo }, i) => {
+        const info = { ...fileInfo };
+        if (i === 0 && responseTime !== undefined) {
+          if (responseTime === null) delete info.time;
+          else info.time = responseTime;
+        }
+        return { index: { fileUuid: i ? 'preview' : 'main', info }, fileExist: true };
+      });
+      return Buffer.from(
+        encode(NTV2_UPLOAD_RESP_TOP, {
+          respHead: { retCode: 0 },
+          upload: { msgInfo: { msgInfoBody } },
+        }),
+      );
+    },
+    async sendPacket(): Promise<Buffer> {
+      throw new Error('不允许外部传输');
+    },
+  };
+  const samples = Buffer.alloc(60);
+  for (let i = 0; i < 30; i++) samples.writeInt16LE(i % 2 ? 32767 : 0, i * 2);
+  const { bytes } = await buildSendRequestWithMedia({
+    ...target,
+    elements: [
+      kind === 'record'
+        ? {
+            kind,
+            source: Uint8Array.of(2, 35, 33),
+            duration,
+            waveform: { pcm: samples },
+            voiceChanged: true,
+          }
+        : { kind, source: TINY_MP4, thumb: TINY_JPEG, width: 24, height: 32, duration },
+    ],
+    media: { nt, pid: 1, uin: 10001 },
+    clientSequence: 5,
+    random: 7,
+    msgFlag: 123,
+  });
+  assert.equal(attempts.length, 1);
+  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody as DecodedOutgoingBody;
+  const encoded = body?.richText?.elems?.find((e) => e.commonElem?.serviceType === 48)?.commonElem;
+  assert.ok(encoded?.pbElem);
+  const info = decode(UPLOAD_MSG_INFO, encoded.pbElem) as {
+    extBizInfo?: UploadDescription['extBizInfo'];
+    msgInfoBody: { index: { info: { time?: number } } }[];
+  };
+  const decoded = decodeMessage(encode(PUSH_MSG_BODY, { body })).elements;
+  assert.equal(decoded.length, 1);
+  return { request: attempts[0]!, info, decoded: decoded[0]!, business: encoded.businessType };
+}
+
+test('私聊、群和临时会话的语音从上传描述到最终消息和本地回读都保留时长与 30 个振幅值', async () => {
+  for (const target of mediaTargets) {
+    const { request, info, decoded, business } = await mediaEcho(target, 'record', 4.8);
+    assert.equal(request.uploadInfo[0]!.fileInfo.time, 5);
+    assert.equal(Boolean(request.extBizInfo?.ptt?.bytesGeneralFlags), 'groupId' in target);
+    assert.equal(business, 22);
+    const waveform = info.extBizInfo?.ptt?.waveform;
+    assert.ok(waveform);
+    assert.deepEqual([...waveform], [...request.extBizInfo!.ptt!.waveform!]);
+    const { amplitudes, size } = decodePttWaveform(waveform);
+    assert.equal(size, 30);
+    assert.deepEqual(
+      [...amplitudes],
+      Array.from({ length: 30 }, (_, i) => (i % 2 ? 255 : 0)),
+    );
+    assert.equal(info.extBizInfo?.ptt?.changeVoice, 1);
+    assert.equal(decoded.kind, 'ptt');
+    assert.equal(decoded.fileToken, 'main');
+    assert.equal(decoded.pttDuration, 5);
+    assert.deepEqual(Array.from(decoded.waveform as Uint8Array), [...amplitudes]);
+  }
+});
+
+test('视频与泡泡的时长只属于主片，主片尺寸和封面尺寸分开回读', async () => {
+  for (const target of mediaTargets)
+    for (const kind of ['video', 'bubbleVideo'] as const) {
+      const { info, decoded, business } = await mediaEcho(target, kind, 6.6);
+      assert.equal(business, kind === 'bubbleVideo' ? 14 : 'groupId' in target ? 21 : 11);
+      assert.equal(info.msgInfoBody[0]?.index.info.time, 7);
+      assert.equal(info.msgInfoBody[1]?.index.info.time, undefined);
+      assert.equal(decoded.kind, kind);
+      assert.equal(decoded.fileToken, 'main');
+      assert.equal(decoded.videoToken, 'preview');
+      assert.equal(decoded.videoDuration, 7);
+      assert.deepEqual(
+        [decoded.videoWidth, decoded.videoHeight, decoded.imgWidth, decoded.imgHeight],
+        'groupId' in target ? [24, 32, 2, 3] : [undefined, undefined, 2, 3],
+      );
+    }
+});
+
+test('已知时长的短片和短语音至少显示一秒，未提供时长仍保留未知', async () => {
+  for (const kind of ['record', 'video', 'bubbleVideo'] as const) {
+    const short = await mediaEcho(mediaTargets[0], kind, 0.18);
+    assert.equal(short.request.uploadInfo[0]?.fileInfo.time, 1);
+    const unknown = await mediaEcho(mediaTargets[0], kind, 0);
+    assert.equal(unknown.request.uploadInfo[0]?.fileInfo.time, undefined);
+  }
+});
+
+test('回执省略时长时保留已知秒数，明确返回的秒数优先，封面始终无时长', async () => {
+  for (const kind of ['record', 'video', 'bubbleVideo'] as const) {
+    for (const reported of [null, 8]) {
+      const { info, decoded } = await mediaEcho(mediaTargets[0], kind, 5, reported);
+      assert.equal(kind === 'record' ? decoded.pttDuration : decoded.videoDuration, reported ?? 5);
+      assert.equal(info.msgInfoBody[0]?.index.info.time, reported ?? 5);
+      assert.equal(info.msgInfoBody[1]?.index.info.time, undefined);
+    }
+  }
+});
+
+test('提供损坏波形时走固定兜底，声明的振幅数量与实际字节不符不能算验证通过', () => {
+  assert.throws(() =>
+    decodePttWaveform(encode(PTT_WAVEFORM, { size: 31, amplitudes: new Uint8Array(6) })),
+  );
+  for (const bins of [0, -1, NaN, Infinity]) {
+    const fallback = buildPttWaveform({ bins, wav: Uint8Array.of(1) });
+    assert.equal(fallback.mocked, true);
+    assert.equal(decodePttWaveform(fallback.bytes).size, 30);
+  }
 });

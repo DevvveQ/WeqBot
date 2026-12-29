@@ -277,6 +277,8 @@ export function finalizeMediaMsgInfo(
      */
     pic?: Record<string, unknown>;
     pttWaveform?: Uint8Array;
+    /** 已随主文件提交的时长。只有回执提供文件信息、却省略秒数时才补回。 */
+    duration?: number;
     /**
      * 语音用：**强制**写进 outgoing `ptt` 的字段（覆盖服务端回的同名字段）。
      *
@@ -294,12 +296,13 @@ export function finalizeMediaMsgInfo(
   const msgInfo = upload.msgInfo;
   if (!msgInfo) throw new Error('上传响应缺少 msgInfo');
 
-  const msgInfoBody = (msgInfo.msgInfoBody ?? []).map((body) => ({
-    index: body.index,
-    picture: body.picture,
-    fileExist: body.fileExist,
-    hashSum: body.hashSum,
-  }));
+  const msgInfoBody = (msgInfo.msgInfoBody ?? []).map((body, i) => {
+    let index = body.index;
+    if (i === 0 && options.duration && index?.info && index.info.time === undefined) {
+      index = { ...index, info: { ...index.info, time: options.duration } };
+    }
+    return { index, picture: body.picture, fileExist: body.fileExist, hashSum: body.hashSum };
+  });
 
   const source = msgInfo.extBizInfo ?? {};
   const extBizInfo: Record<string, unknown> = {};
