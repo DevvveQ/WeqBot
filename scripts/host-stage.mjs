@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import hostKeys from '../packages/node/src/host-keys.json' with { type: 'json' };
+import { resolveSeaNode } from './sea-runtime.mjs';
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 export const hostEntryPath = join(scriptsDir, 'host-verified-entry.mjs');
@@ -55,6 +56,10 @@ export function createHostStage(options) {
     throw new Error(`固定 Bot 宿主必须在目标平台构建（需要 ${platform}-${arch}）`);
   }
   const stageDir = resolve(options.stageDir);
+  const seaNode =
+    options.skipExecutable === true
+      ? { executable: process.execPath, version: process.versions.node }
+      : resolveSeaNode({ seaNode: options.seaNode });
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(stageDir, { recursive: true });
   const layout = options.layout ?? { base: '.', hostPrefix: '.', copyNative: true };
@@ -119,6 +124,7 @@ export function createHostStage(options) {
     hostPrefix: hostPrefix || '.',
     nativeDir: nativeDirRel,
     hostPublicKeys: options.hostPublicKeys ?? hostKeys.hostPublicKeys,
+    buildNodeVersion: seaNode.version,
     manifestRootPubkey: options.manifestRootPubkey ?? hostKeys.manifestRootPubkey,
     files,
     roots,
@@ -145,7 +151,7 @@ export function createHostStage(options) {
         assets: { manifest: manifestPath },
       }),
     );
-    execFileSync(process.execPath, ['--build-sea', configPath], { stdio: 'inherit' });
+    execFileSync(seaNode.executable, ['--build-sea', configPath], { stdio: 'inherit' });
     if (platform !== 'win32') chmodSync(outfile, 0o755);
     if (platform === 'darwin') {
       execFileSync('codesign', ['--force', '--sign', '-', outfile], { stdio: 'inherit' });

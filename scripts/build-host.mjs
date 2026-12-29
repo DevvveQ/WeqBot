@@ -85,6 +85,7 @@ export async function buildBotHost({
   hostPublicKeys = hostKeys.hostPublicKeys,
   manifestRootPubkey = hostKeys.manifestRootPubkey,
   allowUnsealedHost = false,
+  seaNode,
 } = {}) {
   if (!existsSync(join(webuiDist, 'index.html'))) {
     throw new Error(`缺少 WebUI 构建产物：${webuiDist}（先跑 pnpm build:webui）`);
@@ -117,6 +118,7 @@ export async function buildBotHost({
     hostPublicKeys,
     manifestRootPubkey,
     allowUnsealedHost,
+    ...(seaNode ? { seaNode } : {}),
   });
 }
 

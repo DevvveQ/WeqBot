@@ -43,17 +43,23 @@ export function hostMessage(root, role, platform = process.platform) {
   ]);
 }
 
-export function signHost(root, role, privateKey, publicKeys = hostPublicKeys) {
+export function signHost(
+  root,
+  role,
+  privateKey,
+  publicKeys = hostPublicKeys,
+  platform = process.platform,
+) {
   if (!privateKey) throw new Error('缺少宿主签名密钥');
   if (role !== 'bot') throw new Error('未知宿主类型');
-  const message = hostMessage(root, role);
+  const message = hostMessage(root, role, platform);
   const proof = sign(null, message, privateKey);
   if (proof.length !== 64 || !publicKeys.some((key) => verify(null, message, key, proof)))
     throw new Error('宿主签名密钥与客户端公钥不匹配');
   writeFileSync(join(root, `weq-${role}.sig`), proof);
 }
 
-export function verifyHost(root, role, publicKeys = hostPublicKeys) {
+export function verifyHost(root, role, publicKeys = hostPublicKeys, platform = process.platform) {
   if (role !== 'bot') throw new Error('未知宿主类型');
   const proofPath = regularFile(join(root, `weq-${role}.sig`), '宿主证明文件');
   const proof = Buffer.alloc(64);
@@ -65,7 +71,7 @@ export function verifyHost(root, role, publicKeys = hostPublicKeys) {
   } finally {
     closeSync(fd);
   }
-  const message = hostMessage(root, role);
+  const message = hostMessage(root, role, platform);
   if (!publicKeys.some((key) => verify(null, message, key, proof)))
     throw new Error('宿主签名验证失败');
 }

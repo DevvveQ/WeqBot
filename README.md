@@ -38,7 +38,8 @@ pnpm dev
 
 受控发布包使用固定入口 `weq-bot`（Windows `weq-bot.exe`）配同目录 `weq-bot.sig`，同一程序承载 CLI、WebUI 与 `--serve` daemon。入口只执行随包清单中的 `cli.mjs` / `daemon.mjs`，加载前校验宿主签名、全部外部文件摘要、release manifest 原始字节签名、平台摘要与 `.nbp_sec` 密封，并通过进程内握手确认 `bot` 角色和初始化状态。普通 Node 与外部 `--native-dir` 不会获得受保护权限。
 
-- 构建：`pnpm build:webui && pnpm native:fetch && pnpm build:host`
-- 签名：独立受控步骤执行 `node scripts/sign-host.mjs <host-dir> bot`（私钥不进入普通构建、测试或分发）
-- 本地测试夹具：`node scripts/verify-host-fixture.mjs --native <test-host-proofs 构建产物>`
+- 构建：`pnpm build:webui && pnpm native:fetch && pnpm build:host`（`--build-sea` 需要 Node 26.13.1 或兼容 26.x；可用 `WEQBOT_SEA_NODE` 指定）
+- 发布链：`node scripts/build-candidate.mjs` → `node scripts/release-handoff.mjs` → 受控环境 `node scripts/sign-handoff.mjs` → `node scripts/package-release.mjs` → `node scripts/verify-release-set.mjs` → `node scripts/publish-release.mjs`；候选/签名/验证/发布分离，默认 tag 工作流只产出按摘要核对的离线交接包，不发布未签候选
+- 签名：独立受控步骤执行 `node scripts/sign-handoff.mjs ...` 或本地阶段 `node scripts/sign-host.mjs <host-dir> bot`（私钥不进入普通构建、测试或分发）
+- 本地测试夹具：`node scripts/verify-host-fixture.mjs --native <test-host-proofs 构建产物>`；完整离线发布链 `node scripts/verify-release-chain.mjs --native <...>`
 - 无真实账号的受保护自检：`weq-bot --self-check <wrapper.node>`（内部 `checkSigner(..., 1)`）
