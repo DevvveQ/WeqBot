@@ -14,5 +14,8 @@
   "source": "synthetic fixture linux-x64",
   "assetSha256": "abababababababababababababababababababababababababababababababab",
   "extractedAt": "2026-12-30T00:00:00Z",
-  "extractorCommit": "fixture-commit"
+  "extractorCommit": "fixture-commit",
+  "scannerVersion": "fixture-scanner-1",
+  "selfCheck": true,
+  "elapsedMs": 12.5
 }

@@ -282,8 +282,12 @@ export interface SignAuditOptions {
 }
 
 function evidenceFor(command: string, platform: Platform): SignAuditEntry['evidence'] {
-  const measured = MEASURED_COMMANDS[command];
-  if (measured?.includes(platform as keyof SignEvidence)) return 'measured';
+  const measured = Object.hasOwn(MEASURED_COMMANDS, command)
+    ? MEASURED_COMMANDS[command]
+    : undefined;
+  if (Array.isArray(measured) && measured.includes(platform as keyof SignEvidence)) {
+    return 'measured';
+  }
   return isRegisteredSignCommand(command) || Object.hasOwn(UNCONFIRMED_SIGN_COMMANDS, command)
     ? 'inferred'
     : 'none';
@@ -307,15 +311,24 @@ function defaultAuditCommands(target: SignTarget): string[] {
  * 实际 `needsSign/mode` 直接取自内置完整快照，不再在审计模块重复一份平台规则。
  */
 export function auditSignRules(options: SignAuditOptions = {}): SignAuditEntry[] {
-  const platform = options.platform ?? process.platform;
+  if (options.platform !== undefined && options.target !== undefined) {
+    const targetPlatform = platformOfSignTarget(options.target);
+    if (targetPlatform !== options.platform) {
+      throw new Error(
+        `审计平台与 target 冲突：platform=${options.platform}，target=${options.target}（${targetPlatform}）`,
+      );
+    }
+  }
+  const platform =
+    options.platform ??
+    (options.target !== undefined ? platformOfSignTarget(options.target) : process.platform);
   const target = options.target ?? legacyTargetForRuntime(platform);
-  const targetPlatform = target ? platformOfSignTarget(target) : platform;
   const commands = options.commands ?? defaultAuditCommands(target);
   const snapshot = getBuiltinSignSnapshot(target);
 
   const entries: SignAuditEntry[] = [];
   for (const command of commands) {
-    const evidence = evidenceFor(command, options.platform ?? targetPlatform);
+    const evidence = evidenceFor(command, platform);
     if (evidence === 'measured') continue;
     const resolved: ResolvedSign = snapshot.resolve(command);
     entries.push({

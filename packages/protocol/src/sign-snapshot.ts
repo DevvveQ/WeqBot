@@ -16,6 +16,7 @@ import {
   platformOfSignTarget,
   signTargetForPlatform,
   type ResolvedSign,
+  type SignScanResult,
   type SignTableSource,
   type SignTarget,
   SIGN_TARGETS,
@@ -38,6 +39,12 @@ export interface SignSnapshot {
 export interface SignSnapshotExpectations {
   target?: SignTarget;
   wrapperSha256?: string;
+}
+
+/** 扫描结果 / 缓存恢复的预期身份（调用方必须传实际加载的目标与 wrapper 摘要）。 */
+export interface SignScanExpectations {
+  target: SignTarget;
+  wrapperSha256: string;
 }
 
 export type SignPolicySource = 'scan' | 'builtin';
@@ -103,6 +110,29 @@ function validateCommandArray(value: unknown, label: string, seen: Set<string>):
   return result;
 }
 
+function isScannerVersion(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function validateScanMetadata(input: Record<string, unknown>): void {
+  if (input.selfCheck !== true) fail('扫描结果 selfCheck 必须严格为 true');
+  if (!isScannerVersion(input.scannerVersion)) {
+    fail('扫描结果 scannerVersion 必须是非空字符串');
+  }
+  if (
+    typeof input.elapsedMs !== 'number' ||
+    !Number.isFinite(input.elapsedMs) ||
+    input.elapsedMs < 0
+  ) {
+    fail('扫描结果 elapsedMs 必须是有限非负数');
+  }
+}
+
+/**
+ * 通用完整表解析（内置表、离线表、夹具）。
+ *
+ * 不要求扫描自检元数据；扫描结果 / 缓存恢复必须改用 `parseSignScanResult()`。
+ */
 export function parseSignSnapshot(
   input: unknown,
   expectations: SignSnapshotExpectations = {},
@@ -152,6 +182,19 @@ export function parseSignSnapshot(
     mode3,
     metadata,
   });
+}
+
+/**
+ * 扫描结果 / 缓存恢复专用解析：在通用校验之上强制校验
+ * `selfCheck === true`、有效 `scannerVersion`、有限非负 `elapsedMs` 及预期身份。
+ */
+export function parseSignScanResult(
+  input: unknown,
+  expectations: SignSnapshotExpectations = {},
+): SignSnapshot {
+  if (!isPlainRecord(input)) fail('顶层必须是 JSON 对象');
+  validateScanMetadata(input);
+  return parseSignSnapshot(input, expectations);
 }
 
 interface CompiledPayload {
@@ -261,11 +304,22 @@ export class SignPolicyRegistry {
   readonly #scanned = new Map<string, SignSnapshot>();
   readonly #sessions = new Map<number, SignPolicyBinding>();
 
-  /** 校验并原子替换指定 `(target, wrapperSha256)` 的扫描表。 */
+  /**
+   * 安装扫描结果 / 缓存恢复快照：强制扫描元数据与（可选的）预期身份校验，
+   * 校验失败抛错且不会覆盖已生效表。
+   */
   installSnapshot(input: unknown, expectations: SignSnapshotExpectations = {}): SignSnapshot {
-    const snapshot = parseSignSnapshot(input, expectations);
+    const snapshot = parseSignScanResult(input, expectations);
     this.#scanned.set(keyOf(snapshot.target, snapshot.wrapperSha256), snapshot);
     return snapshot;
+  }
+
+  /** 推荐 D 使用：必须显式提供实际 target 与 wrapperSha256 预期，防止错配对象覆盖。 */
+  installScanResult(input: unknown, expectations: SignScanExpectations): SignSnapshot {
+    return this.installSnapshot(input, {
+      target: expectations.target,
+      wrapperSha256: expectations.wrapperSha256,
+    });
   }
 
   /** 移除某个 wrapper 的扫描表；之后该 wrapper 的会话回落到同端内置全表。 */
@@ -375,4 +429,4 @@ export function platformForTarget(target: SignTarget): NodeJS.Platform {
   return platformOfSignTarget(target);
 }
 
-export type { SignTableSource };
+export type { SignScanResult, SignTableSource };

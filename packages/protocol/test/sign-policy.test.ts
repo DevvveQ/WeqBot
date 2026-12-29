@@ -12,7 +12,9 @@ import test from 'node:test';
 import {
   AddCustomFace,
   encode,
+  getBuiltinSignSnapshot,
   isSignTarget,
+  parseSignScanResult,
   parseSignSnapshot,
   resolveSign,
   resolveSignForTarget,
@@ -20,10 +22,12 @@ import {
   sendPacket,
   setDefaultSignPolicy,
   SIGN_REGISTRATIONS,
+  SIGN_RULES,
   SIGN_TARGETS,
   signTargetForPlatform,
   SignPolicyRegistry,
   type PacketNative,
+  type SignRule,
   type SignTarget,
 } from '../src/index';
 import { HTTP_CONN_RESP } from '../src/highway/ntv2-schemas';
@@ -50,6 +54,9 @@ function snapshotFor(target: SignTarget, wrapperSha256: string, mode2: string[],
     mode2: [...mode2].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))),
     mode3: [...mode3].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))),
     qqVersion: 'fixture',
+    scannerVersion: 'fixture-scanner-1',
+    selfCheck: true,
+    elapsedMs: 1.5,
   };
 }
 
@@ -151,6 +158,28 @@ test('已激活扫描表优先且删除命令不会回退内置表；未注册�
     mode: 3,
   });
   assert.equal(registry.viewForSession(1).source, 'scan');
+});
+
+test('真实内置命令被扫描表删除后变为不签，移除扫描表后恢复内置命中', () => {
+  const target: SignTarget = 'win32-x64';
+  const command = 'MessageSvc.PbSendMsg';
+  const builtin = getBuiltinSignSnapshot(target);
+  // 先断言真实内置表中该命令命中（A 冻结表：win32 mode2）。
+  assert.deepEqual(builtin.resolve(command), { needSign: true, mode: 2 });
+
+  const registry = new SignPolicyRegistry();
+  // 新扫描表不含 MessageSvc.PbSendMsg。
+  registry.installSnapshot(snapshotFor(target, W1, [], ['Fixture.Keep']), {
+    target,
+    wrapperSha256: W1,
+  });
+  registry.bindSession(2, { target, wrapperSha256: W1 });
+  assert.equal(registry.viewForSession(2).source, 'scan');
+  assert.deepEqual(registry.resolveForSession(2, command), { needSign: false, mode: 3 });
+
+  assert.equal(registry.removeSnapshot(target, W1), true);
+  assert.equal(registry.viewForSession(2).source, 'builtin');
+  assert.deepEqual(registry.resolveForSession(2, command), { needSign: true, mode: 2 });
 });
 
 test('替换快照下一次查询生效，已捕获请求 view 保持同一份判定；无扫描表回落同端内置表', () => {
@@ -432,4 +461,128 @@ test('收藏表情底层直调已收口到 transport 策略入口', async () => 
   } finally {
     setDefaultSignPolicy(null);
   }
+});
+
+test('扫描结果校验区分内置通用解析，拒绝失败/缺字段/错误类型/无效耗时与错配', () => {
+  const target: SignTarget = 'win32-x64';
+  const valid = snapshotFor(target, W1, ['Fixture.ModeTwo'], ['Fixture.ModeThree']);
+  assert.deepEqual(
+    parseSignScanResult(valid, { target, wrapperSha256: W1 }).resolve('Fixture.ModeTwo'),
+    {
+      needSign: true,
+      mode: 2,
+    },
+  );
+
+  // 通用解析仍服务内置表/离线数据，不要求扫描元数据。
+  const {
+    selfCheck: _selfCheck,
+    scannerVersion: _scannerVersion,
+    elapsedMs: _elapsedMs,
+    ...generic
+  } = valid;
+  assert.deepEqual(parseSignSnapshot(generic, { target }).resolve('Fixture.ModeThree'), {
+    needSign: true,
+    mode: 3,
+  });
+
+  const invalidInputs: Array<[string, Record<string, unknown>]> = [
+    ['selfCheck=false', { ...valid, selfCheck: false }],
+    ['selfCheck 缺失', { ...valid, selfCheck: undefined }],
+    ['selfCheck 非布尔', { ...valid, selfCheck: 1 }],
+    ['scannerVersion 缺失', { ...valid, scannerVersion: undefined }],
+    ['scannerVersion 空串', { ...valid, scannerVersion: '  ' }],
+    ['scannerVersion 数字', { ...valid, scannerVersion: 1 }],
+    ['scannerVersion 空对象', { ...valid, scannerVersion: {} }],
+    ['scannerVersion 布尔', { ...valid, scannerVersion: true }],
+    ['elapsedMs 缺失', { ...valid, elapsedMs: undefined }],
+    ['elapsedMs 负数', { ...valid, elapsedMs: -1 }],
+    ['elapsedMs NaN', { ...valid, elapsedMs: Number.NaN }],
+    ['elapsedMs 无穷', { ...valid, elapsedMs: Number.POSITIVE_INFINITY }],
+    ['elapsedMs 字符串', { ...valid, elapsedMs: '1' }],
+  ];
+  for (const [label, input] of invalidInputs) {
+    assert.throws(() => parseSignScanResult(input, { target, wrapperSha256: W1 }), label);
+  }
+  assert.throws(() => parseSignScanResult(valid, { target: 'darwin-arm64', wrapperSha256: W1 }));
+  assert.throws(() => parseSignScanResult(valid, { target, wrapperSha256: W2 }));
+});
+
+test('首次安装失败仍回落内置表；已生效后坏结果不得污染旧表', () => {
+  const target: SignTarget = 'win32-x64';
+  const command = 'MessageSvc.PbSendMsg';
+  const registry = new SignPolicyRegistry();
+  registry.bindSession(61, { target, wrapperSha256: W1 });
+
+  // 首次失败：没有激活扫描表，继续使用同端内置完整表。
+  const bad = { ...snapshotFor(target, W1, [], ['bad.sample']), selfCheck: false };
+  assert.throws(() => registry.installSnapshot(bad, { target, wrapperSha256: W1 }));
+  assert.equal(registry.hasSnapshot(target, W1), false);
+  assert.equal(registry.viewForSession(61).source, 'builtin');
+  assert.deepEqual(registry.resolveForSession(61, command), { needSign: true, mode: 2 });
+
+  // 成功激活后，任何坏结果/错配对象都不能覆盖旧表。
+  const good = snapshotFor(target, W1, [], ['Fixture.Stable']);
+  registry.installScanResult(good, { target, wrapperSha256: W1 });
+  assert.deepEqual(registry.resolveForSession(61, 'Fixture.Stable'), {
+    needSign: true,
+    mode: 3,
+  });
+
+  const badCases: Array<[string, unknown, { target: SignTarget; wrapperSha256: string }]> = [
+    [
+      'selfCheck=false',
+      { ...good, mode3: ['Fixture.Bad'], selfCheck: false },
+      { target, wrapperSha256: W1 },
+    ],
+    [
+      '缺 scannerVersion',
+      { ...good, mode3: ['Fixture.Bad'], scannerVersion: undefined },
+      { target, wrapperSha256: W1 },
+    ],
+    [
+      '负 elapsedMs',
+      { ...good, mode3: ['Fixture.Bad'], elapsedMs: -0.1 },
+      { target, wrapperSha256: W1 },
+    ],
+    [
+      '字符串 elapsedMs',
+      { ...good, mode3: ['Fixture.Bad'], elapsedMs: '10' },
+      { target, wrapperSha256: W1 },
+    ],
+    [
+      'target 错配',
+      { ...good, mode3: ['Fixture.Bad'] },
+      { target: 'darwin-arm64', wrapperSha256: W1 },
+    ],
+    ['wrapper 错配', { ...good, mode3: ['Fixture.Bad'] }, { target, wrapperSha256: W2 }],
+  ];
+  for (const [label, input, expectations] of badCases) {
+    assert.throws(() => registry.installSnapshot(input, expectations), label);
+  }
+  assert.deepEqual(registry.resolveForSession(61, 'Fixture.Stable'), {
+    needSign: true,
+    mode: 3,
+  });
+  assert.deepEqual(registry.resolveForSession(61, 'Fixture.Bad'), {
+    needSign: false,
+    mode: 3,
+  });
+  assert.equal(registry.viewForSession(61).source, 'scan');
+  // 错配 target 不会偷偷在另一个键下激活。
+  assert.equal(registry.hasSnapshot('darwin-arm64', W1), false);
+});
+
+test('旧 SIGN_RULES 兼容视图从内置表派生，保留 SignRule 形状与注册键集合', () => {
+  assert.deepEqual(Object.keys(SIGN_RULES).sort(), Object.keys(SIGN_REGISTRATIONS).sort());
+  assert.deepEqual(SIGN_RULES['MessageSvc.PbSendMsg'], { sign: 'all', mode2: true });
+  assert.deepEqual(SIGN_RULES['OidbSvcTrpcTcp.0x5cf_11'], { sign: 'non-linux' });
+  const rule: SignRule | undefined = SIGN_RULES['OidbSvcTrpcTcp.0x9082_1'];
+  assert.deepEqual(rule, { sign: 'all', mode2: true });
+  assert.deepEqual(SIGN_RULES['OidbSvcTrpcTcp.0x89a_8'], { sign: 'none' });
+  assert.equal(SIGN_RULES['unknown.example'], undefined);
+  // 只读视图。
+  assert.throws(() => {
+    (SIGN_RULES as unknown as Record<string, SignRule>)['MessageSvc.PbSendMsg'] = { sign: 'none' };
+  });
 });

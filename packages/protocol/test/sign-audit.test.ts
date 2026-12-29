@@ -95,3 +95,46 @@ test('公开 resolveSign 保留逐端平台差异查询', () => {
     mode: 3,
   });
 });
+
+test('原型属性与正常未登记命令都能审计且不抛错', () => {
+  for (const special of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+    assert.deepEqual(
+      auditSignRules({
+        platform: 'darwin',
+        target: 'darwin-arm64',
+        commands: [special],
+      }),
+      [
+        {
+          command: special,
+          registered: false,
+          needsSign: false,
+          mode: 3,
+          evidence: 'none',
+          priority: 'missing',
+        },
+      ],
+    );
+  }
+  assert.deepEqual(
+    auditSignRules({
+      platform: 'darwin',
+      target: 'darwin-arm64',
+      commands: ['normal.unregistered.command'],
+    }).map((entry) => [entry.command, entry.registered, entry.evidence, entry.priority]),
+    [['normal.unregistered.command', false, 'none', 'missing']],
+  );
+});
+
+test('审计同时传 platform 与冲突 target 时明确拒绝，匹配时正常执行', () => {
+  assert.throws(
+    () => auditSignRules({ platform: 'linux', target: 'win32-x64' }),
+    /平台与 target 冲突/,
+  );
+  assert.throws(
+    () => auditSignRules({ platform: 'win32', target: 'darwin-arm64' }),
+    /平台与 target 冲突/,
+  );
+  assert.doesNotThrow(() => auditSignRules({ platform: 'win32', target: 'win32-x64' }));
+  assert.doesNotThrow(() => auditSignRules({ platform: 'darwin', target: 'darwin-x64' }));
+});

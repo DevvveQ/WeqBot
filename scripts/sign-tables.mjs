@@ -3,24 +3,22 @@
  * 从 A 的五份完整表生成 / 核验 `packages/protocol/src/sign-builtin-tables.ts`。
  *
  * 用法：
- *   node --import tsx scripts/sign-tables.mjs generate [A_dir]
- *   node --import tsx scripts/sign-tables.mjs check [A_dir]
+ *   node --import tsx scripts/sign-tables.mjs generate <A_dir>
+ *   node --import tsx scripts/sign-tables.mjs check <A_dir>
  *
- * 默认 A_dir 为仓库同级 `../WeQ-dyn-sign-plan/handoff/A`，也可用环境变量
- * `WEQ_SIGN_TABLES_DIR` 或位置参数覆盖。生成结果完全确定，可按字节重复核验；
+ * A_dir 为含五端 `<target>.json` 的输入目录（也可用环境变量 `WEQ_SIGN_TABLES_DIR`）；
+ * 未传时读取当前工作目录下的 `handoff/A`。生成结果完全确定，可按字节重复核验；
  * 只读 A 的元数据，不使用真实账号 / 密钥 / 生产配置。
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = ['win32-x64', 'darwin-x64', 'darwin-arm64', 'linux-x64', 'linux-arm64'];
 const OUTPUT = join(ROOT, 'packages/protocol/src/sign-builtin-tables.ts');
-const DEFAULT_A_DIR =
-  process.env.WEQ_SIGN_TABLES_DIR ?? resolve(ROOT, '..', 'WeQ-dyn-sign-plan', 'handoff', 'A');
+const DEFAULT_A_DIR = process.env.WEQ_SIGN_TABLES_DIR ?? resolve(process.cwd(), 'handoff', 'A');
 
 function fail(message) {
   throw new Error(`[sign-tables] ${message}`);
@@ -169,130 +167,14 @@ function readTables(dir) {
   return tables;
 }
 
-function loadBaselineRules(rev) {
-  const source = execFileSync('git', ['show', `${rev}:packages/protocol/src/sign-policy.ts`], {
-    cwd: ROOT,
-    encoding: 'utf8',
-  });
-  const marker = 'export const SIGN_RULES = ';
-  const start = source.indexOf(marker);
-  const end = source.indexOf('} as const satisfies', start);
-  if (start < 0 || end < 0) fail(`无法从基线 ${rev} 解析 SIGN_RULES`);
-  const objectText = `${source.slice(start + marker.length, end)}}`;
-  return new Function(`return (${objectText})`)();
-}
-
-function oldNeedSign(rule, platform) {
-  if (typeof rule === 'object') {
-    if (platform === 'win32') return rule.win32;
-    if (platform === 'darwin') return rule.darwin;
-    return rule.linux;
-  }
-  if (rule === 'all') return true;
-  if (rule === 'none') return false;
-  if (rule === 'non-linux') return platform !== 'linux';
-  return platform !== 'darwin';
-}
-
-function oldTables(rev) {
-  const rules = loadBaselineRules(rev);
-  const result = {};
-  for (const target of TARGETS) {
-    const platform = target.startsWith('win32')
-      ? 'win32'
-      : target.startsWith('darwin')
-        ? 'darwin'
-        : 'linux';
-    const mode2 = [];
-    const mode3 = [];
-    for (const [command, rule] of Object.entries(rules)) {
-      if (!oldNeedSign(rule.sign, platform)) continue;
-      const mode = platform !== 'linux' && rule.mode2 ? 2 : 3;
-      (mode === 2 ? mode2 : mode3).push(command);
-    }
-    const cmp = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-    result[target] = { mode2: mode2.sort(cmp), mode3: mode3.sort(cmp) };
-  }
-  return result;
-}
-
-function diffText(oldTable, newTable, registered) {
-  const oldMode = new Map([
-    ...oldTable.mode2.map((cmd) => [cmd, 2]),
-    ...oldTable.mode3.map((cmd) => [cmd, 3]),
-  ]);
-  const newMode = new Map([
-    ...newTable.mode2.map((cmd) => [cmd, 2]),
-    ...newTable.mode3.map((cmd) => [cmd, 3]),
-  ]);
-  const all = [...new Set([...oldMode.keys(), ...newMode.keys()])].sort((a, b) =>
-    a.localeCompare(b),
-  );
-  const added = [];
-  const removed = [];
-  const changed = [];
-  const unregistered = [];
-  for (const cmd of all) {
-    const before = oldMode.get(cmd);
-    const after = newMode.get(cmd);
-    if (before === undefined && after !== undefined) added.push([cmd, after]);
-    else if (before !== undefined && after === undefined) removed.push([cmd, before]);
-    else if (before !== after) changed.push([cmd, before, after]);
-    if (after !== undefined && !registered.has(cmd)) unregistered.push([cmd, after]);
-  }
-  const lines = [];
-  lines.push(
-    `旧: mode2=${oldTable.mode2.length} mode3=${oldTable.mode3.length} 合计=${oldMode.size}`,
-  );
-  lines.push(
-    `新: mode2=${newTable.mode2.length} mode3=${newTable.mode3.length} 合计=${newMode.size}`,
-  );
-  lines.push(
-    `新增（仅新表）(${added.length}): ${added.map(([c, m]) => `${c} [mode${m}]`).join(', ') || '无'}`,
-  );
-  lines.push(
-    `移除（仅旧表）(${removed.length}): ${removed.map(([c, m]) => `${c} [旧mode${m}]`).join(', ') || '无'}`,
-  );
-  lines.push(
-    `换 mode (${changed.length}): ${changed.map(([c, b, a]) => `${c} [${b}->${a}]`).join(', ') || '无'}`,
-  );
-  lines.push(
-    `新表命中但未注册 (${unregistered.length}): ${unregistered.map(([c, m]) => `${c} [mode${m}]`).join(', ') || '无'}`,
-  );
-  return lines.join('\n');
-}
-
-async function runDiff(rev) {
-  const oldAll = oldTables(rev);
-  const { BUILTIN_SIGN_TABLE_SOURCES } = await import(
-    `${new URL(`../packages/protocol/src/sign-builtin-tables.ts?t=${Date.now()}`, import.meta.url).href}`
-  );
-  const { SIGN_REGISTRATIONS } = await import(
-    `${new URL('../packages/protocol/src/sign-registration.ts', import.meta.url).href}`
-  );
-  const registered = new Set(Object.keys(SIGN_REGISTRATIONS));
-  for (const target of TARGETS) {
-    process.stdout.write(`\n=== ${target} ===\n`);
-    process.stdout.write(
-      `${diffText(oldAll[target], BUILTIN_SIGN_TABLE_SOURCES[target], registered)}\n`,
-    );
-  }
-}
-
 const [command = 'check', dirArg] = process.argv.slice(2);
-
-if (command === 'diff') {
-  const rev = dirArg ?? '31ca14a';
-  await runDiff(rev);
-  process.exit(0);
-}
 
 const sourceDir = resolve(dirArg ?? DEFAULT_A_DIR);
 if (command !== 'generate' && command !== 'check') {
-  fail(`未知命令 ${command}（只支持 generate / check / diff）`);
+  fail(`未知命令 ${command}（只支持 generate / check）`);
 }
 if (!existsSync(sourceDir)) {
-  fail(`A 目录不存在：${sourceDir}（真实表未齐，不能生成/核验内置表）`);
+  fail(`输入目录不存在：${sourceDir}（请传入含五端表的 A 目录或设置 WEQ_SIGN_TABLES_DIR）`);
 }
 const generated = render(readTables(sourceDir));
 

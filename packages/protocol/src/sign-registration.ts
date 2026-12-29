@@ -198,9 +198,6 @@ export const SIGN_REGISTRATIONS = {
   'yundong_report.steps': true,
 } as const satisfies Readonly<Record<string, true>>;
 
-/** 兼容旧导出名：只保留「是否已登记」语义；策略判定不再读这里。 */
-export const SIGN_RULES: Readonly<Record<string, true>> = SIGN_REGISTRATIONS;
-
 /** 尚未确认的证据占位；当前为空。 */
 export const UNCONFIRMED_SIGN_COMMANDS: Readonly<Record<string, string>> = {};
 
