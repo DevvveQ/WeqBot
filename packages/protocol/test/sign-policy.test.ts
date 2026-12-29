@@ -41,16 +41,8 @@ function fixtureSnapshot(target: SignTarget) {
 
 const W1 = '01'.repeat(32);
 const W2 = '02'.repeat(32);
-const W3 = '03'.repeat(32);
-const W4 = '04'.repeat(32);
-const W5 = '05'.repeat(32);
 
-function snapshotFor(
-  target: SignTarget,
-  wrapperSha256: string,
-  mode2: string[],
-  mode3: string[],
-) {
+function snapshotFor(target: SignTarget, wrapperSha256: string, mode2: string[], mode3: string[]) {
   return {
     schemaVersion: 1,
     target,
@@ -77,15 +69,7 @@ function fakeNative(calls: RecordedCall[], onSend?: () => Promise<void>): Packet
       calls.push({ kind: 'packet', sessionId, args: [cmd, body, needSign, signMode] });
       return run();
     },
-    sendOidbPacket: async (
-      sessionId,
-      command,
-      subCommand,
-      body,
-      isUid,
-      needSign,
-      signMode,
-    ) => {
+    sendOidbPacket: async (sessionId, command, subCommand, body, isUid, needSign, signMode) => {
       calls.push({
         kind: 'oidb',
         sessionId,
@@ -144,7 +128,12 @@ test('已激活扫描表优先且删除命令不会回退内置表；未注册�
   assert.deepEqual(builtinWin.resolve('Fixture.NotOnWin'), { needSign: false, mode: 3 });
 
   registry.installSnapshot(
-    snapshotFor('win32-x64', W1, ['Fixture.NewMode2'], ['Fixture.NotOnWin', 'Fixture.Special.constructor']),
+    snapshotFor(
+      'win32-x64',
+      W1,
+      ['Fixture.NewMode2'],
+      ['Fixture.NotOnWin', 'Fixture.Special.constructor'],
+    ),
   );
   registry.bindSession(1, { target: 'win32-x64', wrapperSha256: W1 });
 
@@ -216,7 +205,9 @@ test('不同 wrapper 与不同会话隔离，切换绑定不影响其他账号',
 test('不同 target 切片并发隔离（Windows / macOS / Linux）', () => {
   const registry = new SignPolicyRegistry();
   registry.installSnapshot(snapshotFor('win32-x64', W1, ['Fixture.ModeTwo'], []));
-  registry.installSnapshot(snapshotFor('darwin-arm64', W1, [], ['Fixture.ModeTwo', 'Fixture.NotOnWin']));
+  registry.installSnapshot(
+    snapshotFor('darwin-arm64', W1, [], ['Fixture.ModeTwo', 'Fixture.NotOnWin']),
+  );
   registry.installSnapshot(snapshotFor('linux-arm64', W1, [], ['Fixture.ModeThree']));
   registry.bindSession(21, { target: 'win32-x64', wrapperSha256: W1 });
   registry.bindSession(22, { target: 'darwin-arm64', wrapperSha256: W1 });
@@ -340,7 +331,13 @@ test('进行中的一次发送使用调用开始时快照，期间替换不改�
     entered = resolve;
   });
   const native = {
-    sendPacket: async (sessionId: SessionId, cmd: string, body: Uint8Array, needSign?: boolean, signMode?: number) => {
+    sendPacket: async (
+      sessionId: SessionId,
+      cmd: string,
+      body: Uint8Array,
+      needSign?: boolean,
+      signMode?: number,
+    ) => {
       calls.push({ kind: 'packet', sessionId, args: [cmd, body, needSign, signMode] });
       entered();
       await gate;
@@ -405,7 +402,13 @@ test('收藏表情底层直调已收口到 transport 策略入口', async () => 
     encode(HTTP_CONN_RESP, { httpConn: { sigSession: new Uint8Array([1, 2, 3]) } }),
   );
   const native = {
-    sendPacket: async (sessionId: SessionId, cmd: string, body: Uint8Array, needSign?: boolean, signMode?: number) => {
+    sendPacket: async (
+      sessionId: SessionId,
+      cmd: string,
+      body: Uint8Array,
+      needSign?: boolean,
+      signMode?: number,
+    ) => {
       calls.push({ kind: 'packet', sessionId, args: [cmd, body, needSign, signMode] });
       if (cmd === 'HttpConn.0x6ff_501') return httpConnResponse;
       return Buffer.alloc(0);

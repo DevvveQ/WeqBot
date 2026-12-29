@@ -1,16 +1,12 @@
 /**
  * 签名登记审计：给「这个平台还需要实测哪些命令」一个机器可查的答案。
  *
- * 为什么需要它：`SIGN_RULES` 里的策略是**按平台**的（`all` / `non-linux` /
- * `not-darwin` / 逐端声明），但「哪些结论是实测过的、哪些是推断的」这件事
- * 表本身表达不出来。Windows / macOS 拿到代码后，不应该靠翻注释和 git log
- * 去猜 —— 跑一条命令就该拿到清单。
+ * 三个概念严格分开：
+ *   - 注册目录（`sign-registration.ts`）：命令是否显式登记；
+ *   - 实测证据（本文件的 `MEASURED_COMMANDS`）：是否真机 probe 过；
+ *   - 实际签名判定（`sign-snapshot.ts`）：读当前完整快照 / 同端内置表。
  *
- * 判据（与 TODO 的实测记录保持一致）：
- *   - `evidence: 'measured'`  → 有真机观测，直接信任；
- *   - `evidence: 'inferred'`  → 从别的平台推断（例如 `non-linux` 的 macOS 一侧
- *     按 Windows 处理），**必须在本平台复测**；
- *   - 未登记 → 运行时会静默按「不签名」发包，最危险，优先级最高。
+ * 本文件只汇总审计信息，`needsSign/mode` 直接复用内置完整快照，不复制平台规则。
  */
 
 import {
@@ -254,7 +250,11 @@ export const MEASURED_COMMANDS: Readonly<Record<string, ReadonlyArray<keyof Sign
   'trpc.qqrtc.mav_appsvr.MavAppsvr.SsoMultiTerminalSync': ['linux', 'win32', 'darwin'],
   'trpc.qqrtc.mav_appsvr.MavAppsvr.SsoQueryRoom': ['linux', 'win32', 'darwin'],
   'trpc.qqva.gift_midground_panel.GiftMidgroundPanel.SsoGetSceneItem': ['linux', 'win32', 'darwin'],
-  'trpc.qqva.qc_userinfo_server.QcUserinfoServer.SsoGetUserOrFriendUsing': ['linux', 'win32', 'darwin'],
+  'trpc.qqva.qc_userinfo_server.QcUserinfoServer.SsoGetUserOrFriendUsing': [
+    'linux',
+    'win32',
+    'darwin',
+  ],
   'yundong_report.steps': ['linux', 'win32', 'darwin'],
 };
 

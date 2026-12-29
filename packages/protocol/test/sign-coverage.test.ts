@@ -75,7 +75,6 @@ test('所有 OIDB spec 的签名都已登记', () => {
   );
 });
 
-
 test('内省五端内置完整表均通过校验且具备可追溯元数据', () => {
   const snapshots = validateAllBuiltinSignSnapshots();
   assert.equal(snapshots.length, 5);

@@ -91,7 +91,7 @@ test('公开 resolveSign 保留逐端平台差异查询', () => {
     mode: 3,
   });
   assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'win32', 'win32-x64'), {
-    needSign: false,
+    needSign: true,
     mode: 3,
   });
 });

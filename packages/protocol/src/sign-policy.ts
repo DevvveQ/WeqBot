@@ -12,7 +12,7 @@
  *   - 实际签名判定：`sign-snapshot.ts` + 生成的内置完整表
  */
 
-import { SIGN_REGISTRATIONS } from './sign-registration';
+import type { SIGN_REGISTRATIONS } from './sign-registration';
 import {
   getBuiltinSignSnapshot,
   legacyTargetForRuntime,

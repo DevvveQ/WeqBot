@@ -16,7 +16,6 @@ import {
   platformOfSignTarget,
   signTargetForPlatform,
   type ResolvedSign,
-  type SignMode,
   type SignTableSource,
   type SignTarget,
   SIGN_TARGETS,
@@ -80,11 +79,7 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
-function validateCommandArray(
-  value: unknown,
-  label: string,
-  seen: Set<string>,
-): string[] {
+function validateCommandArray(value: unknown, label: string, seen: Set<string>): string[] {
   if (!Array.isArray(value)) fail(`${label} 必须是字符串数组`);
   const result: string[] = [];
   let previous: Buffer | undefined;
@@ -123,13 +118,8 @@ export function parseSignSnapshot(
     fail('wrapperSha256 必须是 64 位小写十六进制');
   }
   const wrapperSha256 = input.wrapperSha256;
-  if (
-    expectations.wrapperSha256 !== undefined &&
-    wrapperSha256 !== expectations.wrapperSha256
-  ) {
-    fail(
-      `wrapperSha256 不一致：期望 ${expectations.wrapperSha256}，实际 ${wrapperSha256}`,
-    );
+  if (expectations.wrapperSha256 !== undefined && wrapperSha256 !== expectations.wrapperSha256) {
+    fail(`wrapperSha256 不一致：期望 ${expectations.wrapperSha256}，实际 ${wrapperSha256}`);
   }
   const seen = new Set<string>();
   const mode2 = validateCommandArray(input.mode2, 'mode2', seen);
@@ -272,10 +262,7 @@ export class SignPolicyRegistry {
   readonly #sessions = new Map<number, SignPolicyBinding>();
 
   /** 校验并原子替换指定 `(target, wrapperSha256)` 的扫描表。 */
-  installSnapshot(
-    input: unknown,
-    expectations: SignSnapshotExpectations = {},
-  ): SignSnapshot {
+  installSnapshot(input: unknown, expectations: SignSnapshotExpectations = {}): SignSnapshot {
     const snapshot = parseSignSnapshot(input, expectations);
     this.#scanned.set(keyOf(snapshot.target, snapshot.wrapperSha256), snapshot);
     return snapshot;
@@ -314,9 +301,7 @@ export class SignPolicyRegistry {
     }
     const copy: SignPolicyBinding = {
       target: binding.target,
-      ...(binding.wrapperSha256 !== undefined
-        ? { wrapperSha256: binding.wrapperSha256 }
-        : {}),
+      ...(binding.wrapperSha256 !== undefined ? { wrapperSha256: binding.wrapperSha256 } : {}),
     };
     this.#sessions.set(sessionId, Object.freeze(copy));
   }
