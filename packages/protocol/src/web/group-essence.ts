@@ -4,7 +4,7 @@
  * 返回群精华消息列表，包含消息序号（跳转关键）、发送者、设置者、消息内容等。
  */
 
-import { computeBkn, cookieHeader, type WebCredential } from './credential';
+import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
 import { WEB_READ_RETRY, webRequestJson } from './http';
 
 export interface GroupEssenceContent {
@@ -65,6 +65,8 @@ export async function getGroupEssence(
   return (await getGroupEssencePage(cred, groupCode, pageStart, pageLimit)).messages;
 }
 
+const AUTH_RETCODES = new Set([41, -3000, -10000]);
+
 /** 保留服务端 is_end，不能由短页或读取失败推断整个列表为空。 */
 export async function getGroupEssencePage(
   cred: WebCredential,
@@ -72,7 +74,8 @@ export async function getGroupEssencePage(
   pageStart = 0,
   pageLimit = 50,
 ): Promise<GroupEssencePage> {
-  const bkn = computeBkn(cred.skey);
+  // 实测 digest_list 优先按域 p_skey 验票并接受 bkn(p_skey)；缺失 skey 时若按空串算 bkn(5381) 会直接返回 41 (bkn auth fail)。
+  const bkn = computeBkn(cred.pskey || cred.skey);
 
   const url = `https://qun.qq.com/cgi-bin/group_digest/digest_list?${new URLSearchParams({
     bkn: String(bkn),
@@ -87,7 +90,13 @@ export async function getGroupEssencePage(
     retry: WEB_READ_RETRY,
   });
 
-  if (ret.retcode !== 0) throw new Error(`群精华读取失败（返回码 ${ret.retcode}）`);
+  if (ret.retcode !== 0) {
+    const detail = ret.retmsg
+      ? `群精华读取失败（返回码 ${ret.retcode}：${ret.retmsg}）`
+      : `群精华读取失败（返回码 ${ret.retcode}）`;
+    if (AUTH_RETCODES.has(ret.retcode)) throw new WebAuthError(detail, ret.retcode);
+    throw new Error(detail);
+  }
   if (!ret.data) throw new Error('群精华响应缺少列表数据');
   const complete = pageStart === 0 && ret.data.is_end === true;
 

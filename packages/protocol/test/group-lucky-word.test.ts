@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { computeBkn, WebAuthError } from '../src/web/credential';
 import {
   drawGroupLuckyWord,
   equipGroupLuckyWord,
@@ -266,5 +267,27 @@ test('图片地址按 pic-<index>.png 拼，前缀多余斜杠被收掉', () => 
   assert.equal(
     groupLuckyWordImageUrl('', '1', -3),
     'https://tianquan.gtimg.cn/groupluckyword/item/1/pic-0.png',
+  );
+});
+
+test('缺省 skey 时用 p_skey 计算 bkn，retcode=41 抛 WebAuthError', async () => {
+  const calls = transport([{ retcode: 0, data: { word_list: [], is_lucky_word_closed: true } }]);
+  await fetchGroupLuckyWordList(
+    { uin: '10001', skey: '', pskey: 'synthetic-qun-pskey' },
+    { groupCode: '123456' },
+  );
+  assert.equal(
+    new URL(calls[0]!.url).searchParams.get('bkn'),
+    String(computeBkn('synthetic-qun-pskey')),
+  );
+
+  transport([{ retcode: 41, msg: 'verify fail.[Verify fail, 112:invalid private skey]' }]);
+  await assert.rejects(
+    () =>
+      fetchGroupLuckyWordList(
+        { uin: '10001', skey: '', pskey: 'synthetic-qun-pskey' },
+        { groupCode: '123456' },
+      ),
+    (error: unknown) => error instanceof WebAuthError && error.code === 41,
   );
 });

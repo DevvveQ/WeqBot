@@ -7,7 +7,7 @@
  *   - `draw_lottery` 抽取一个新的幸运字符；
  *   - `setting`    启用 / 关闭群幸运字符功能（`cmd` 1 / 0）。
  *
- * 认证：`bkn = bkn(skey)`（URL 查询参数），cookie 用 `qun.qq.com` 的全量 jar。
+ * 认证：`bkn = bkn(p_skey || skey)`（URL 查询参数），cookie 用 `qun.qq.com` 域凭据。
  * `word_list` 在功能未开启时不返回列表，只回 `is_lucky_word_closed: true` 与
  * `member_privilege`，所以「未开启」是正常状态而不是错误。
  *
@@ -189,9 +189,9 @@ export class GroupLuckyWordError extends Error {
   }
 }
 
-/** 服务端用 -3000 / -10000 表示票据或登录失效，值得换票重试。 */
+/** 服务端用 41 / -3000 / -10000 表示票据或登录失效，值得换票重试。 */
 function authRetcode(code: number | undefined): boolean {
-  return code === -3000 || code === -10000;
+  return code === 41 || code === -3000 || code === -10000;
 }
 
 function ensureOk(ret: RawCallResult, action: string): void {
@@ -297,7 +297,7 @@ async function postLuckyWord<T extends RawCallResult>(
   action: string,
   retry: boolean,
 ): Promise<T> {
-  const bkn = computeBkn(cred.skey);
+  const bkn = computeBkn(cred.pskey || cred.skey);
   const url = `https://qun.qq.com/cgi-bin/group_lucky_word/${endpoint}?bkn=${bkn}`;
   const ret = await webRequestJson<T>(url, {
     method: 'POST',

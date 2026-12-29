@@ -47,6 +47,11 @@ interface RawNoticeRet {
  * page size. Returns `[]` when the cgi reports an error (expired cookie / no
  * permission) or the group has none.
  */
+function noticeBodyBkn(cred: WebCredential): number {
+  // 对齐官方 mannounce H5（window.DB.getBkn）：优先 skey，缺失时取 p_skey 前 10 位。
+  return computeBkn(cred.skey || cred.pskey.slice(0, 10));
+}
+
 export async function getGroupNotice(
   cred: WebCredential,
   groupCode: string,
@@ -54,7 +59,7 @@ export async function getGroupNotice(
   count = 20,
 ): Promise<GroupNotice[]> {
   const urlBkn = computeBkn(cred.pskey || cred.skey);
-  const bodyBkn = computeBkn(cred.skey);
+  const bodyBkn = noticeBodyBkn(cred);
 
   const url = `https://web.qun.qq.com/cgi-bin/announce/list_announce?bkn=${urlBkn}`;
   const body = new URLSearchParams({
@@ -190,7 +195,7 @@ export async function setGroupNotice(
   const resolved = resolveGroupNoticeOptions(options);
 
   const urlBkn = computeBkn(cred.pskey || cred.skey);
-  const bodyBkn = computeBkn(cred.skey);
+  const bodyBkn = noticeBodyBkn(cred);
   const settings = JSON.stringify({
     is_show_edit_card: resolved.isShowEditCard,
     tip_window_type: resolved.tipWindowType,
@@ -236,7 +241,7 @@ export async function deleteGroupNotice(
   const id = String(fid ?? '').trim();
   if (!id) throw new Error('fid 不能为空');
   const urlBkn = computeBkn(cred.pskey || cred.skey);
-  const bodyBkn = computeBkn(cred.skey);
+  const bodyBkn = noticeBodyBkn(cred);
   const url = `https://web.qun.qq.com/cgi-bin/announce/del_feed?bkn=${urlBkn}`;
   const ret = await webRequestJson<SetNoticeRet>(url, {
     method: 'POST',
@@ -310,7 +315,7 @@ export async function uploadGroupNoticeImage(
   const field = (name: string, value: string): string =>
     `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
   const head = Buffer.from(
-    field('bkn', String(computeBkn(cred.skey))) +
+    field('bkn', String(noticeBodyBkn(cred))) +
       field('source', 'troopNotice') +
       field('m', '0') +
       `--${boundary}\r\nContent-Disposition: form-data; name="pic_up"; filename="image.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`,
