@@ -6,6 +6,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -585,4 +586,24 @@ test('旧 SIGN_RULES 兼容视图从内置表派生，保留 SignRule 形状与�
   assert.throws(() => {
     (SIGN_RULES as unknown as Record<string, SignRule>)['MessageSvc.PbSendMsg'] = { sign: 'none' };
   });
+});
+
+test('内置表出现同端切片或跨平台 mode 差异时仍可导入，旧值按需报错，精确查询与 transport 保留差异', () => {
+  for (const scenario of ['slice', 'mode']) {
+    const result = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', join(import.meta.dirname, 'fixtures', 'divergent-builtin.ts'), scenario],
+      {
+        cwd: join(import.meta.dirname, '..', '..', '..'),
+        encoding: 'utf8',
+        timeout: 30_000,
+      },
+    );
+    assert.equal(
+      result.status,
+      0,
+      `${scenario} 子进程失败：\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+    );
+    assert.match(result.stdout, new RegExp(`divergent ${scenario} ok`));
+  }
 });

@@ -13,9 +13,8 @@ import {
   getBuiltinSignSnapshot,
   legacyTargetForRuntime,
   resolveBuiltinSign,
-  type SignSnapshot,
 } from './sign-snapshot';
-import { type ResolvedSign, type SignTarget, SIGN_TARGETS } from './sign-types';
+import type { ResolvedSign, SignTarget } from './sign-types';
 
 /** 三端逐端声明（兼容旧类型）。 */
 export interface PerPlatform {
@@ -76,62 +75,73 @@ export function oidbCommand(command: number, subCommand: number): string {
   return `OidbSvcTrpcTcp.0x${command.toString(16)}_${subCommand}`;
 }
 
-function buildLegacySignRules(): Record<string, SignRule> {
-  const snapshots = Object.fromEntries(
-    SIGN_TARGETS.map((target) => [target, getBuiltinSignSnapshot(target)]),
-  ) as Record<SignTarget, SignSnapshot>;
-  const rules: Record<string, SignRule> = {};
-
-  for (const command of Object.keys(SIGN_REGISTRATIONS)) {
-    const win = snapshots['win32-x64'].resolve(command);
-    const darwinX64 = snapshots['darwin-x64'].resolve(command);
-    const darwinArm64 = snapshots['darwin-arm64'].resolve(command);
-    const linuxX64 = snapshots['linux-x64'].resolve(command);
-    const linuxArm64 = snapshots['linux-arm64'].resolve(command);
-    if (
-      darwinX64.needSign !== darwinArm64.needSign ||
-      darwinX64.mode !== darwinArm64.mode ||
-      linuxX64.needSign !== linuxArm64.needSign ||
-      linuxX64.mode !== linuxArm64.mode
-    ) {
-      throw new Error(`SIGN_RULES 兼容视图无法表示同端切片差异：${command}`);
-    }
-    const linux = linuxX64.needSign;
-    const win32 = win.needSign;
-    const darwin = darwinX64.needSign;
-    const signedModes = new Set<2 | 3>();
-    if (win32) signedModes.add(win.mode);
-    if (darwin) signedModes.add(darwinX64.mode);
-    if (signedModes.size > 1) {
-      throw new Error(`SIGN_RULES 兼容视图无法表示两端 mode 差异：${command}`);
-    }
-    const mode2 = signedModes.size === 1 && signedModes.has(2);
-
-    let sign: SignRuleSwitch | PerPlatform;
-    if (linux === win32 && win32 === darwin) {
-      sign = win32 ? 'all' : 'none';
-    } else if (!linux && win32 && darwin) {
-      sign = 'non-linux';
-    } else if (linux && win32 && !darwin) {
-      sign = 'not-darwin';
-    } else {
-      sign = Object.freeze({ linux, win32, darwin });
-    }
-    rules[command] = Object.freeze(mode2 ? { sign, mode2: true } : { sign });
+function deriveLegacySignRule(command: string): SignRule {
+  const win = getBuiltinSignSnapshot('win32-x64').resolve(command);
+  const darwinX64 = getBuiltinSignSnapshot('darwin-x64').resolve(command);
+  const darwinArm64 = getBuiltinSignSnapshot('darwin-arm64').resolve(command);
+  const linuxX64 = getBuiltinSignSnapshot('linux-x64').resolve(command);
+  const linuxArm64 = getBuiltinSignSnapshot('linux-arm64').resolve(command);
+  const preciseGuide =
+    `请改用 resolveSignForTarget(${JSON.stringify(command)}, target)、` +
+    'getBuiltinSignSnapshot(target) 或 SignPolicyRegistry / transport 的精确 target API';
+  if (
+    darwinX64.needSign !== darwinArm64.needSign ||
+    darwinX64.mode !== darwinArm64.mode ||
+    linuxX64.needSign !== linuxArm64.needSign ||
+    linuxX64.mode !== linuxArm64.mode
+  ) {
+    throw new Error(
+      `SIGN_RULES 兼容视图无法表示命令 ${command} 的同端切片差异（darwin-x64/arm64 或 linux-x64/arm64 不一致）；${preciseGuide}`,
+    );
   }
-  return rules;
+  const linux = linuxX64.needSign;
+  const win32 = win.needSign;
+  const darwin = darwinX64.needSign;
+  const signedModes = new Set<2 | 3>();
+  if (win32) signedModes.add(win.mode);
+  if (darwin) signedModes.add(darwinX64.mode);
+  if (signedModes.size > 1) {
+    throw new Error(
+      `SIGN_RULES 兼容视图无法表示命令 ${command} 的跨平台 mode 差异（win32=${win.mode} / darwin=${darwinX64.mode}）；${preciseGuide}`,
+    );
+  }
+  const mode2 = signedModes.size === 1 && signedModes.has(2);
+
+  let sign: SignRuleSwitch | PerPlatform;
+  if (linux === win32 && win32 === darwin) {
+    sign = win32 ? 'all' : 'none';
+  } else if (!linux && win32 && darwin) {
+    sign = 'non-linux';
+  } else if (linux && win32 && !darwin) {
+    sign = 'not-darwin';
+  } else {
+    sign = Object.freeze({ linux, win32, darwin });
+  }
+  return Object.freeze(mode2 ? { sign, mode2: true } : { sign });
+}
+
+function createLegacySignRulesView(): Readonly<Record<SignedCommand, SignRule>> {
+  const view = {} as Record<SignedCommand, SignRule>;
+  for (const command of Object.keys(SIGN_REGISTRATIONS) as SignedCommand[]) {
+    // 目录键在导入期即存在，读取值时才按需解析内置表；无法表达时只影响该旧值读取。
+    Object.defineProperty(view, command, {
+      enumerable: true,
+      configurable: false,
+      get: () => deriveLegacySignRule(command),
+    });
+  }
+  return Object.freeze(view);
 }
 
 /**
- * 旧只读兼容视图：键集合与 `SIGN_REGISTRATIONS` 一致，值由五端内置完整表派生。
+ * 旧只读兼容视图：键集合与 `SIGN_REGISTRATIONS` 一致，值按需从五端内置完整表派生。
  *
- * 语义与 `resolveSign` 一致；等价的逐端声明可能被归并成简写（例如显式
- * `{linux:false,win32:true,darwin:true}` 归一为 `'non-linux'`），因此不保证与
- * 31ca14a 手写对象的字面形状逐字节相同。
+ * - 导入本模块不解析内置表；`Object.hasOwn` / `in` / `Object.keys` 只依赖注册目录，
+ *   单条旧值无法用旧 `SignRule` 无损表达时只在读取该值时抛错并引导用精确 API。
+ * - 等价逐端声明可能被归并成简写（例如显式 `{linux:false,win32:true,darwin:true}`
+ *   归一为 `'non-linux'`），不保证与 31ca14a 手写对象的字面形状逐字节相同。
  */
-export const SIGN_RULES: Readonly<Record<SignedCommand, SignRule>> = Object.freeze(
-  buildLegacySignRules(),
-) as Readonly<Record<SignedCommand, SignRule>>;
+export const SIGN_RULES: Readonly<Record<SignedCommand, SignRule>> = createLegacySignRulesView();
 
 /**
  * 兼容入口：按平台（可选显式 target）查询内置完整表。

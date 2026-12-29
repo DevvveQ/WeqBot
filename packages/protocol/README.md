@@ -149,9 +149,12 @@ diff -r ../WeQ/packages/protocol/src packages/protocol/src
   设置进程默认策略后所有 transport 调用都必须先绑定会话（未绑定会抛明确诊断，不回退
   内置表）；`sessionId` 是 native 会话句柄而非 PID，多宿主请各持注册表或显式 resolver。
 - `SIGN_REGISTRATIONS` 保持纯注册目录；`SIGN_RULES` 与 `SignRule`/`PerPlatform`/
-  `SignRuleSwitch` 作为只读兼容视图保留，其规则从五端内置表派生（不另写静态策略），
-  等价规则可能被归一为简写；`auditSignRules()` 对原型属性等任意命令安全，且拒绝
-  platform 与 target 冲突。
+  `SignRuleSwitch` 作为只读兼容视图保留，其规则按需从五端内置表派生（不另写静态策略，
+  模块导入不解析内置表），等价规则可能被归一为简写。`Object.hasOwn`/`in`/`Object.keys`
+  只依赖注册目录；若未来内置表出现旧 `SignRule` 无法表示的同端切片或跨平台 mode 差异，
+  仅读取该条旧值时抛明确错误并引导改用 `resolveSignForTarget` / `getBuiltinSignSnapshot`，
+  精确 target 查询与 transport 保留差异。`auditSignRules()` 对原型属性等任意命令安全，
+  且拒绝 platform 与 target 冲突。
 - 五端内置完整表由 `node --import tsx scripts/sign-tables.mjs generate /path/to/handoff/A`
   从 A 交付离线生成，用 `... check /path/to/handoff/A`（也可用 `WEQ_SIGN_TABLES_DIR`
   或 `pnpm sign:tables:check -- /path/to/handoff/A`）逐字节核验；脚本不含个人工作区
