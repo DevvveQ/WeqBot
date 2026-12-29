@@ -162,6 +162,8 @@ export interface RawNativeBinding {
   warmupSigner?(wrapperPath: string): Promise<{ signCoreRva: number; vmRva: number }>;
   /** 异步只读扫描命令表；旧产物缺失时宿主回退内置完整表。 */
   scanSignList?(wrapperPath: string, target: string): Promise<SignListScanResult>;
+  /** 同步读取扫描器语义版本；缺失时视为旧接口并回退内置完整表。 */
+  signListScannerVersion?(): string;
   /** native 初始化状态：0 成功、-1 过期、-200 损坏、-201 被篡改。 */
   getInitStatus?(): number;
   getBuildInfo?(): NativeBuildInfo;
@@ -446,6 +448,11 @@ export function adaptNativeBinding(raw: RawNativeBinding): NativePort {
   if (raw.scanSignList) {
     const call = raw.scanSignList.bind(raw);
     adapted.scanSignList = (wrapperPath, target) => call(wrapperPath, target);
+  }
+
+  if (raw.signListScannerVersion) {
+    const call = raw.signListScannerVersion.bind(raw);
+    adapted.signListScannerVersion = () => call();
   }
 
   if (raw.getBuildInfo) {

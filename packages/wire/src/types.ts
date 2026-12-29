@@ -449,6 +449,8 @@ export interface NativePort {
   warmupSigner?(wrapperPath: string): Promise<{ signCoreRva: number; vmRva: number }>;
   /** 异步只读扫描命令表；旧产物缺失时宿主回退内置完整表。 */
   scanSignList?(wrapperPath: string, target: string): Promise<SignListScanResult>;
+  /** 同步读取扫描器语义版本；缺失时视为旧接口并回退内置完整表。 */
+  signListScannerVersion?(): string;
   getBuildInfo?(): NativeBuildInfo;
 
   // ── 字体转换（进程层能力，与 SSO 无关） ──────────────────────────────

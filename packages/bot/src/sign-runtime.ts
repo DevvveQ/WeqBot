@@ -57,22 +57,74 @@ function botSignTarget(): SignTarget {
   return signTargetForPlatform(process.platform, process.arch);
 }
 
-function scannerFor(native: NativePort): ScanSignListFn | undefined {
-  if (typeof native.scanSignList !== 'function') return undefined;
-  return (wrapperPath, target) => native.scanSignList!(wrapperPath, target);
+interface NativeSignScanner {
+  scanner: ScanSignListFn;
+  scannerVersion: string;
 }
 
-const runtimes = new Map<string, { handle: BotSignRuntime; runtime: SignPolicyRuntime }>();
+/**
+ * 只有同时具备 `scanSignList` 与同步版本读取的 native 才启用命令表扫描；
+ * 缺失版本接口的旧产物不探测版本、不扫描，固定回退同端内置完整表。
+ */
+function nativeSignScanner(native: NativePort): NativeSignScanner | undefined {
+  if (
+    typeof native.scanSignList !== 'function' ||
+    typeof native.signListScannerVersion !== 'function'
+  ) {
+    return undefined;
+  }
+  let version: unknown;
+  try {
+    version = native.signListScannerVersion();
+  } catch {
+    return undefined;
+  }
+  if (typeof version !== 'string' || version.trim() === '') return undefined;
+  return {
+    scannerVersion: version,
+    scanner: (wrapperPath, target) => native.scanSignList!(wrapperPath, target),
+  };
+}
+
+function scannerFor(native: NativePort, expectedVersion?: string): ScanSignListFn | undefined {
+  const info = nativeSignScanner(native);
+  if (!info) return undefined;
+  if (expectedVersion !== undefined && info.scannerVersion !== expectedVersion) return undefined;
+  return info.scanner;
+}
+
+const runtimes = new Map<
+  string,
+  {
+    handle: BotSignRuntime;
+    runtime: SignPolicyRuntime;
+    expectedScannerVersion?: string;
+  }
+>();
 
 /** 取得（或创建）某缓存目录对应的运行时；同进程多账号共享扫描锁与策略表。 */
-export function getBotSignRuntime(config: BotConfig, logger: Logger): BotSignRuntime {
+export function getBotSignRuntime(
+  config: BotConfig,
+  logger: Logger,
+  native?: NativePort,
+): BotSignRuntime {
   const cacheDir = resolveBotSignCacheDir(config);
-  const existing = runtimes.get(cacheDir);
+  const nativeInfo = native ? nativeSignScanner(native) : undefined;
+  const expectedScannerVersion = nativeInfo?.scannerVersion;
+  const cacheKey = `${cacheDir}\u0000${expectedScannerVersion ?? 'unsupported'}`;
+  const existing = runtimes.get(cacheKey);
   if (existing) return existing.handle;
+  // 同一缓存目录若扫描器版本变化，释放旧运行时再建新实例，避免复用错误预期版本。
+  for (const [key, entry] of runtimes) {
+    if (!key.startsWith(`${cacheDir}\u0000`)) continue;
+    entry.runtime.dispose();
+    runtimes.delete(key);
+  }
   const target = botSignTarget();
   const policy = policyRegistry();
   const runtime = new SignPolicyRuntime({
     cacheDir,
+    ...(expectedScannerVersion !== undefined ? { expectedScannerVersion } : {}),
     validateAndInstall: (result, expected) => {
       policy.installScanResult(result as SignScanResult, expected as SignScanExpectations);
     },
@@ -103,11 +155,11 @@ export function getBotSignRuntime(config: BotConfig, logger: Logger): BotSignRun
     cacheDir,
     prefetch(wrapperPath, native) {
       if (!wrapperPath) return;
-      runtime.prefetch(wrapperPath, target, scannerFor(native));
+      runtime.prefetch(wrapperPath, target, scannerFor(native, expectedScannerVersion));
     },
     bindSession(sessionId, wrapperPath, native) {
       enableDefaultPolicy();
-      const scanner = scannerFor(native);
+      const scanner = scannerFor(native, expectedScannerVersion);
       runtime.bind(`session:${sessionId}`, {
         target,
         wrapperPath,
@@ -119,7 +171,7 @@ export function getBotSignRuntime(config: BotConfig, logger: Logger): BotSignRun
     },
     refreshSession(sessionId, wrapperPath, native) {
       if (!wrapperPath) return;
-      const scanner = scannerFor(native);
+      const scanner = scannerFor(native, expectedScannerVersion);
       if (!scanner) return;
       if (runtime.getBinding(`session:${sessionId}`)) {
         runtime.refreshPath(target, wrapperPath, scanner, { force: true }).catch(() => undefined);
@@ -134,7 +186,11 @@ export function getBotSignRuntime(config: BotConfig, logger: Logger): BotSignRun
       return runtime.whenIdle();
     },
   };
-  runtimes.set(cacheDir, { handle, runtime });
+  runtimes.set(cacheKey, {
+    handle,
+    runtime,
+    ...(expectedScannerVersion !== undefined ? { expectedScannerVersion } : {}),
+  });
   return handle;
 }
 

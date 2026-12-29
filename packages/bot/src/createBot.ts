@@ -181,7 +181,7 @@ export interface BotSnapshot {
 export function createBot(options: CreateBotOptions): Bot {
   const { config, native, vault } = options;
   const log = options.logger ?? createLogger('bot', { level: config.log?.level ?? 'info' });
-  const signRuntime = getBotSignRuntime(config, log.child('sign-policy'));
+  const signRuntime = getBotSignRuntime(config, log.child('sign-policy'), native);
   /** 收到的消息 / 事件专用子日志器：终端与落盘里一眼能按 scope 过滤。 */
   const eventLog = log.child('event');
   const events = new TypedEventBus<BotEventMap>();
