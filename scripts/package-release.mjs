@@ -12,9 +12,10 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,8 @@ import hostKeys from '../packages/node/src/host-keys.json' with { type: 'json' }
 import { extractVerifiedSignedCandidate } from './sign-release.mjs';
 import { RELEASE_TARGETS, targetSpec } from './release-candidate.mjs';
 import {
-  extractReleaseArchive,
+  extractTarGzFile,
+  extractZipFile,
   sha256File,
   walkRegularFiles,
   writeTarGz,
@@ -30,6 +32,7 @@ import {
 } from './release-archive.mjs';
 
 export const DEFAULT_NODE_VERSION = '22.23.5';
+export const NODE_DIST_BASE_URL = 'https://nodejs.org/dist';
 
 const PLATFORM_NODE_DIST = {
   'win32-x64': { nodeDist: 'win-x64', archive: 'zip' },
@@ -38,6 +41,35 @@ const PLATFORM_NODE_DIST = {
   'darwin-x64': { nodeDist: 'darwin-x64', archive: 'tar.gz' },
   'darwin-arm64': { nodeDist: 'darwin-arm64', archive: 'tar.gz' },
 };
+
+export function nodeDistSpec(target, nodeVersion = DEFAULT_NODE_VERSION) {
+  const spec = PLATFORM_NODE_DIST[target];
+  if (!spec) throw new Error(`不支持的 Node 运行时目标：${target}`);
+  const version = String(nodeVersion);
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/.test(version))
+    throw new Error(`Node 运行时版本无效：${nodeVersion}`);
+  const [platform, arch] = target.split('-');
+  const dirName = `node-v${version}-${spec.nodeDist}`;
+  const asset = `${dirName}.${spec.archive}`;
+  const binaryName = platform === 'win32' ? 'node.exe' : 'node';
+  const cacheBinaryRel = platform === 'win32' ? 'node.exe' : 'bin/node';
+  return {
+    target,
+    platform,
+    arch,
+    nodeDist: spec.nodeDist,
+    archive: spec.archive,
+    nodeVersion: version,
+    dirName,
+    asset,
+    archiveUrl: `${NODE_DIST_BASE_URL}/v${version}/${asset}`,
+    shasumsUrl: `${NODE_DIST_BASE_URL}/v${version}/SHASUMS256.txt`,
+    binaryName,
+    cacheBinaryRel,
+    entryPath: platform === 'win32' ? `${dirName}/node.exe` : `${dirName}/bin/node`,
+    requireExecutable: platform !== 'win32',
+  };
+}
 
 export const VARIANTS = {
   'with-node': { withNode: true, suffix: '-with-node' },
@@ -66,8 +98,8 @@ function readmeText(version, target, variant, nodeVersion) {
     `WeqBot ${version} — ${target}`,
     '',
     withNode
-      ? `固定入口 weq-bot 内置运行时；本包仍附带 Node ${nodeVersion} 兼容原 with-node 分发形态。`
-      : '固定入口 weq-bot 单独运行，不依赖系统 Node.js（原 self-node 分发形态保留）。',
+      ? `固定入口 weq-bot 已内置固定运行时；本包额外附带 Node ${nodeVersion} 作为兼容的 with-node 分发形态，运行不依赖系统 Node.js。`
+      : '固定入口 weq-bot 内置固定运行时，单独运行，不附带额外 Node，也不依赖系统 Node.js（原 self-node 分发形态保留）。',
     '正式入口只执行固定的 CLI / WebUI / daemon，并校验 weq-bot.sig、组件清单与原生组件证明。',
     '',
     '运行：',
@@ -84,7 +116,7 @@ function readmeText(version, target, variant, nodeVersion) {
     '  packages/node/src/cli.mjs   CLI（单文件，已打包）',
     '  packages/node/src/daemon.mjs 宿主用的 daemon 入口（无 WebUI）',
     '  webui/dist/                 控制台静态资源',
-    `  native/${target.replace('-', '/')}/nt_helper.node   原生组件`,
+    `  native/${target.replace('-', '/')}/nt_helper.node   原生组件（固定路径，不接受 --native-dir/WEQBOT_NATIVE_DIR 覆盖）`,
     '  native/.installed.json       签名发布清单安装记录',
     '  native/pinned.json           平台摘要版本锚',
     '  config.example.json         配置样例（字段说明见文档）',
@@ -96,28 +128,132 @@ function readmeText(version, target, variant, nodeVersion) {
   ].join('\n');
 }
 
-export async function fetchNodeDist(platform, nodeVersion = DEFAULT_NODE_VERSION, cacheDir) {
-  const spec = PLATFORM_NODE_DIST[platform];
-  if (!spec) throw new Error(`不支持的 Node 运行时目标：${platform}`);
-  const asset = `node-v${nodeVersion}-${spec.nodeDist}.${spec.archive}`;
-  const root = cacheDir ?? join(tmpdir(), 'weqbot-node-cache');
-  const extracted = join(root, `node-v${nodeVersion}-${spec.nodeDist}`);
-  const binaryName = platform === 'win32' ? 'node.exe' : 'node';
-  const binaryCandidates = [join(extracted, binaryName), join(extracted, 'bin', binaryName)];
-  const existing = binaryCandidates.find((path) => existsSync(path));
-  if (existing) return existing;
-  mkdirSync(root, { recursive: true });
-  const tarball = join(root, asset);
-  if (!existsSync(tarball)) {
-    const url = `https://nodejs.org/dist/v${nodeVersion}/${asset}`;
-    const response = await fetch(url, { redirect: 'follow' });
-    if (!response.ok) throw new Error(`Node 运行时下载失败 ${response.status}：${url}`);
-    await writeFile(tarball, Buffer.from(await response.arrayBuffer()));
+function nodeCachePaths(root, dist) {
+  const entryDir = join(root, dist.dirName);
+  return {
+    root,
+    entryDir,
+    archive: join(root, dist.asset),
+    metadata: join(root, `${dist.dirName}.verified.json`),
+    binary: join(entryDir, dist.cacheBinaryRel),
+  };
+}
+
+function readVerifiedNodeCache(paths, dist) {
+  if (!existsSync(paths.metadata) || !existsSync(paths.binary) || !existsSync(paths.archive))
+    return null;
+  try {
+    const metadata = JSON.parse(readFileSync(paths.metadata, 'utf8'));
+    const expected = {
+      schemaVersion: 1,
+      target: dist.target,
+      nodeVersion: dist.nodeVersion,
+      asset: dist.asset,
+      archiveUrl: dist.archiveUrl,
+      shasumsUrl: dist.shasumsUrl,
+      entryPath: dist.entryPath,
+      binaryRel: dist.cacheBinaryRel,
+    };
+    for (const [key, value] of Object.entries(expected)) {
+      if (metadata[key] !== value) return null;
+    }
+    if (
+      !/^[a-f0-9]{64}$/.test(String(metadata.archiveSha256)) ||
+      !/^[a-f0-9]{64}$/.test(String(metadata.binarySha256))
+    )
+      return null;
+    const archiveStat = statSync(paths.archive);
+    if (!archiveStat.isFile() || sha256File(paths.archive) !== metadata.archiveSha256) return null;
+    const binaryStat = statSync(paths.binary);
+    if (!binaryStat.isFile()) return null;
+    if (dist.requireExecutable && process.platform !== 'win32' && !(binaryStat.mode & 0o111))
+      return null;
+    if (sha256File(paths.binary) !== metadata.binarySha256) return null;
+    return paths.binary;
+  } catch {
+    return null;
   }
-  extractReleaseArchive(tarball, root);
-  const found = binaryCandidates.find((path) => existsSync(path));
-  if (!found) throw new Error(`Node 运行时解压后缺少 ${binaryName}`);
-  return found;
+}
+
+export async function fetchNodeDist(
+  target,
+  nodeVersion = DEFAULT_NODE_VERSION,
+  cacheDir,
+  options = {},
+) {
+  const dist = nodeDistSpec(target, nodeVersion);
+  const root = cacheDir ?? join(tmpdir(), 'weqbot-node-cache');
+  const paths = nodeCachePaths(root, dist);
+  const cached = readVerifiedNodeCache(paths, dist);
+  if (cached) return cached;
+  // 缓存不可信（缺元数据、摘要/权限/来源不符）时不使用，按官方校验清单重新获取并验证。
+  rmSync(paths.metadata, { force: true });
+  rmSync(paths.binary, { force: true });
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function')
+    throw new Error('当前 Node 运行时缺少 fetch，无法下载官方 Node 分发包');
+  mkdirSync(root, { recursive: true });
+  const shasumsResponse = await fetchImpl(dist.shasumsUrl, { redirect: 'follow' });
+  if (!shasumsResponse.ok)
+    throw new Error(`Node 运行时校验清单下载失败 ${shasumsResponse.status}：${dist.shasumsUrl}`);
+  const shasums = await shasumsResponse.text();
+  let expectedArchiveSha;
+  for (const line of shasums.split(/\r?\n/)) {
+    const match = /^([a-f0-9]{64})\s+\*?(.+?)\s*$/i.exec(line);
+    if (match && match[2] === dist.asset) {
+      expectedArchiveSha = match[1].toLowerCase();
+      break;
+    }
+  }
+  if (!expectedArchiveSha)
+    throw new Error(`Node 运行时校验清单缺少 ${dist.asset}：${dist.shasumsUrl}`);
+  let actualArchiveSha = null;
+  if (existsSync(paths.archive) && statSync(paths.archive).isFile())
+    actualArchiveSha = sha256File(paths.archive);
+  if (actualArchiveSha !== expectedArchiveSha) {
+    const response = await fetchImpl(dist.archiveUrl, { redirect: 'follow' });
+    if (!response.ok) throw new Error(`Node 运行时下载失败 ${response.status}：${dist.archiveUrl}`);
+    writeFileSync(paths.archive, Buffer.from(await response.arrayBuffer()));
+    actualArchiveSha = sha256File(paths.archive);
+    if (actualArchiveSha !== expectedArchiveSha) {
+      rmSync(paths.archive, { force: true });
+      throw new Error(`Node 运行时归档摘要与 SHASUMS256 不符：${dist.asset}`);
+    }
+  }
+  rmSync(paths.entryDir, { recursive: true, force: true });
+  mkdirSync(paths.entryDir, { recursive: true });
+  let extracted;
+  if (dist.archive === 'zip') {
+    extracted = extractZipFile(paths.archive, dist.entryPath, paths.binary, {
+      requireExecutable: dist.requireExecutable,
+    });
+  } else {
+    extracted = extractTarGzFile(paths.archive, dist.entryPath, paths.binary, {
+      requireExecutable: dist.requireExecutable,
+    });
+  }
+  if (!existsSync(paths.binary) || !statSync(paths.binary).isFile())
+    throw new Error(`Node 运行时解压后缺少 ${dist.binaryName}`);
+  if (dist.requireExecutable && process.platform !== 'win32') {
+    const mode = statSync(paths.binary).mode;
+    if (!(mode & 0o111)) throw new Error(`Node 运行时缺少可执行权限：${dist.asset}`);
+  }
+  const binarySha256 = sha256File(paths.binary);
+  const metadata = {
+    schemaVersion: 1,
+    target: dist.target,
+    nodeVersion: dist.nodeVersion,
+    asset: dist.asset,
+    archiveUrl: dist.archiveUrl,
+    shasumsUrl: dist.shasumsUrl,
+    entryPath: dist.entryPath,
+    binaryRel: dist.cacheBinaryRel,
+    archiveSha256: expectedArchiveSha,
+    binarySha256,
+    mode: extracted.mode,
+  };
+  writeFileSync(paths.metadata, `${JSON.stringify(metadata, null, 2)}\n`);
+  return paths.binary;
 }
 
 function archiveEntriesForApp(appDir, target) {
@@ -172,6 +308,8 @@ export async function packageVariant({
   outDir,
   nodeBinary,
   nodeVersion = DEFAULT_NODE_VERSION,
+  nodeCacheDir,
+  nodeFetch,
 }) {
   if (!VARIANTS[variant]) throw new Error(`未知变体：${variant}`);
   const spec = targetSpec(target);
@@ -191,7 +329,14 @@ export async function packageVariant({
     writeFileSync(join(app, launcherName), launcherText(spec.platform));
     if (spec.platform !== 'win32') chmodSync(join(app, launcherName), 0o755);
     if (VARIANTS[variant].withNode) {
-      const source = nodeBinary ?? (await fetchNodeDist(spec.platform, nodeVersion));
+      const source =
+        nodeBinary ??
+        (await fetchNodeDist(
+          target,
+          nodeVersion,
+          nodeCacheDir,
+          nodeFetch ? { fetch: nodeFetch } : {},
+        ));
       const nodeTarget = join(app, spec.platform === 'win32' ? 'node.exe' : 'node');
       cpSync(source, nodeTarget);
       if (spec.platform !== 'win32') chmodSync(nodeTarget, 0o755);
@@ -250,6 +395,8 @@ export async function packageSignedReleaseSet({
   manifestRootPubkey = hostKeys.manifestRootPubkey,
   nodeBinary,
   nodeVersion = DEFAULT_NODE_VERSION,
+  nodeCacheDir,
+  nodeFetch,
   variants = Object.keys(VARIANTS),
   workParent = tmpdir(),
 }) {
@@ -288,6 +435,8 @@ export async function packageSignedReleaseSet({
             outDir,
             nodeBinary,
             nodeVersion,
+            nodeCacheDir,
+            nodeFetch,
           }),
         );
       }

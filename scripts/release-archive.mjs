@@ -347,6 +347,177 @@ export function extractZip(archive, destination) {
   return names;
 }
 
+function tarField(bytes, start, length) {
+  return bytes
+    .subarray(start, start + length)
+    .toString('utf8')
+    .replace(/\0.*$/s, '');
+}
+
+function parsePaxPayload(data) {
+  const out = {};
+  let cursor = 0;
+  while (cursor < data.length) {
+    const space = data.indexOf(0x20, cursor);
+    if (space < 0) throw new Error('tar PAX 条目缺少长度分隔符');
+    const length = Number.parseInt(data.subarray(cursor, space).toString('ascii'), 10);
+    if (!Number.isFinite(length) || length <= 0 || cursor + length > data.length)
+      throw new Error('tar PAX 条目长度非法');
+    const record = data
+      .subarray(space + 1, cursor + length)
+      .toString('utf8')
+      .replace(/\n$/, '');
+    const eq = record.indexOf('=');
+    if (eq > 0) out[record.slice(0, eq)] = record.slice(eq + 1);
+    cursor += length;
+  }
+  return out;
+}
+
+function verifyTarChecksum(header) {
+  const recorded = Number.parseInt(
+    header.toString('ascii', 148, 156).replace(/\0.*$/, '').trim(),
+    8,
+  );
+  const verify = Buffer.from(header);
+  verify.fill(0x20, 148, 156);
+  let sum = 0;
+  for (const byte of verify) sum += byte;
+  if (!Number.isFinite(recorded) || recorded !== sum) throw new Error('tar 头校验和错误');
+}
+
+/**
+ * 从官方 Node 分发 tar.gz 中只提取一个普通文件（忽略目录/链接等条目）。
+ * 与候选归档的严格解析器分开，避免放宽候选归档校验；支持 PAX/GNU 长路径。
+ */
+export function extractTarGzFile(
+  archive,
+  entryName,
+  destination,
+  { requireExecutable = false } = {},
+) {
+  const bytes = gunzipSync(readFileSync(archive));
+  let offset = 0;
+  let sawEnd = false;
+  let found;
+  let pendingPath;
+  let pendingLongName;
+  let pendingGlobal = {};
+  while (offset + 512 <= bytes.length) {
+    const header = bytes.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) {
+      sawEnd = true;
+      break;
+    }
+    verifyTarChecksum(header);
+    const nameBase = tarField(header, 0, 100);
+    const prefix = tarField(header, 345, 155);
+    const mode = Number.parseInt(tarField(header, 100, 8).trim(), 8) || 0o644;
+    const size = Number.parseInt(tarField(header, 124, 12).trim(), 8);
+    if (!Number.isFinite(size) || size < 0) throw new Error('tar 条目长度非法');
+    const dataStart = offset + 512;
+    if (dataStart + size > bytes.length) throw new Error('tar 内容截断');
+    const typeByte = header[156];
+    const type = typeByte === 0 ? '0' : String.fromCharCode(typeByte);
+    const payload = bytes.subarray(dataStart, dataStart + size);
+    const effectiveName =
+      pendingPath ??
+      pendingLongName ??
+      pendingGlobal.path ??
+      (prefix ? `${prefix}/${nameBase}` : nameBase);
+    if (type === 'x' || type === 'g') {
+      const pax = parsePaxPayload(payload);
+      if (type === 'g') pendingGlobal = { ...pendingGlobal, ...pax };
+      else if (pax.path !== undefined) pendingPath = pax.path;
+    } else if (type === 'L') {
+      pendingLongName = payload.toString('utf8').replace(/\0.*$/s, '').replace(/\n$/, '');
+    } else if (type !== 'K') {
+      if (effectiveName === entryName) {
+        if (found) throw new Error(`tar 条目重复：${entryName}`);
+        if (type !== '0') throw new Error(`Node 运行时条目不是普通文件：${entryName}`);
+        if (requireExecutable && (mode & 0o111) === 0)
+          throw new Error(`Node 运行时缺少可执行权限：${entryName}`);
+        const target = resolve(destination);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, payload);
+        if (process.platform !== 'win32') chmodSync(target, mode & 0o777);
+        found = { size: payload.length, mode: mode & 0o777 };
+      }
+      pendingPath = undefined;
+      pendingLongName = undefined;
+    }
+    offset = dataStart + Math.ceil(size / 512) * 512;
+  }
+  if (!sawEnd) throw new Error('tar 归档缺少结束块');
+  if (!found) throw new Error(`归档缺少目标文件：${entryName}`);
+  return found;
+}
+
+/** 从官方 Node 分发 zip 中只提取目标普通文件；跳过目录/链接，校验长度、CRC 与执行位。 */
+export function extractZipFile(
+  archive,
+  entryName,
+  destination,
+  { requireExecutable = false } = {},
+) {
+  const bytes = readFileSync(archive);
+  if (bytes.length < 22) throw new Error('zip 文件过短');
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i -= 1) {
+    if (bytes.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('zip 缺少 EOCD');
+  const total = bytes.readUInt16LE(eocd + 10);
+  const centralOffset = bytes.readUInt32LE(eocd + 16);
+  let cursor = centralOffset;
+  let found;
+  for (let i = 0; i < total; i += 1) {
+    if (bytes.readUInt32LE(cursor) !== 0x02014b50) throw new Error('zip 中央目录损坏');
+    const flags = bytes.readUInt16LE(cursor + 8);
+    const method = bytes.readUInt16LE(cursor + 10);
+    const crc = bytes.readUInt32LE(cursor + 16);
+    const compressedSize = bytes.readUInt32LE(cursor + 20);
+    const size = bytes.readUInt32LE(cursor + 24);
+    const nameLen = bytes.readUInt16LE(cursor + 28);
+    const extraLen = bytes.readUInt16LE(cursor + 30);
+    const commentLen = bytes.readUInt16LE(cursor + 32);
+    const external = bytes.readUInt32LE(cursor + 38);
+    const localOffset = bytes.readUInt32LE(cursor + 42);
+    const name = bytes.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    if (name === entryName) {
+      if (found) throw new Error(`zip 条目重复：${entryName}`);
+      if (flags & 1) throw new Error('zip 不支持加密条目');
+      const unixMode = (external >>> 16) & 0o777;
+      const unixType = (external >>> 16) & 0o170000;
+      if (unixType && unixType !== 0o100000)
+        throw new Error(`Node 运行时条目不是普通文件：${entryName}`);
+      if (requireExecutable && (unixMode & 0o111) === 0)
+        throw new Error(`Node 运行时缺少可执行权限：${entryName}`);
+      const localNameLen = bytes.readUInt16LE(localOffset + 26);
+      const localExtraLen = bytes.readUInt16LE(localOffset + 28);
+      const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+      const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+      let data;
+      if (method === 0) data = Buffer.from(compressed);
+      else if (method === 8) data = inflateRawSync(compressed);
+      else throw new Error(`zip 不支持压缩方式 ${method}`);
+      if (data.length !== size || crc32(data) !== crc)
+        throw new Error(`zip 校验失败：${entryName}`);
+      const target = resolve(destination);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, data);
+      if (process.platform !== 'win32' && unixMode) chmodSync(target, unixMode);
+      found = { size: data.length, mode: unixMode || 0o644 };
+    }
+    cursor += 46 + nameLen + extraLen + commentLen;
+  }
+  if (!found) throw new Error(`归档缺少目标文件：${entryName}`);
+  return found;
+}
+
 export function extractReleaseArchive(archive, destination) {
   return archive.endsWith('.zip')
     ? extractZip(archive, destination)

@@ -40,6 +40,7 @@ import { packageSignedReleaseSet } from './package-release.mjs';
 import { smokeReleaseArchive } from './smoke-release.mjs';
 import { verifyReleaseSums } from './publish-release.mjs';
 import { sha256, sha256File } from './release-archive.mjs';
+import { createNodeDistFetchRouter, createNodeDistFixture } from './test-node-dist-fixture.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const args = process.argv.slice(2);
@@ -236,23 +237,45 @@ try {
   assert.equal(signed.files.length, 5);
   pass('受控签名交接包', '5 端候选完成 host 签名与签名元数据绑定');
 
-  const fakeNode = join(work, 'fake-node-runtime');
-  writeFileSync(fakeNode, 'fixture bundled node runtime\n');
-  chmodSync(fakeNode, 0o755);
+  const nodeCacheDir = join(work, 'node-cache');
+  const nodeFixtures = Object.keys(RELEASE_TARGETS).map((targetName) =>
+    createNodeDistFixture({
+      target: targetName,
+      version: '22.23.5',
+      binaryBytes: Buffer.from(`offline Node runtime fixture for ${targetName}\n`),
+    }),
+  );
+  const fetchCalls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = createNodeDistFetchRouter(nodeFixtures, fetchCalls);
   const releaseDir = join(work, 'release');
-  const packaged = await packageSignedReleaseSet({
-    signedArchives: signed.files.map((item) => ({ target: item.target, path: item.output })),
-    outDir: releaseDir,
-    version,
-    tag,
-    sourceCommit,
-    publicKeys: [edPublic],
-    manifestRootPubkey,
-    nodeBinary: fakeNode,
-  });
+  let packaged;
+  try {
+    packaged = await packageSignedReleaseSet({
+      signedArchives: signed.files.map((item) => ({ target: item.target, path: item.output })),
+      outDir: releaseDir,
+      version,
+      tag,
+      sourceCommit,
+      publicKeys: [edPublic],
+      manifestRootPubkey,
+      nodeVersion: '22.23.5',
+      nodeCacheDir,
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
   assert.equal(packaged.artifacts.length, 10);
   assert.equal(verifyReleaseSums(releaseDir).length, 10);
-  pass('重新组包五端 × 两变体', '10 个最终归档与 SHA256SUMS.txt 校验通过');
+  for (const fixture of nodeFixtures) {
+    assert.ok(fetchCalls.includes(fixture.shasumsUrl), `缺少校验清单请求：${fixture.shasumsUrl}`);
+    assert.ok(fetchCalls.includes(fixture.archiveUrl), `缺少官方分发包请求：${fixture.archiveUrl}`);
+  }
+  assert.equal(fetchCalls.length, nodeFixtures.length * 2);
+  pass(
+    '重新组包五端 × 两变体',
+    '默认 fetchNodeDist 路径 + 离线官方分发包夹具，10 个最终归档与 SHA256SUMS.txt 校验通过',
+  );
 
   for (const artifact of packaged.artifacts) {
     smokeReleaseArchive({

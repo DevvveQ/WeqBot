@@ -79,7 +79,7 @@ export interface NativeBuildInfo {
 /** E 的宿主角色能力 ABI v1。 */
 export interface HostCapabilities {
   apiVersion: number;
-  role: 'none' | 'desktop' | 'web' | 'bot' | 'compat';
+  role: 'none' | 'desktop' | 'web' | 'bot' | 'compat' | 'worker';
   authenticated: boolean;
   hostAuthorization: 'local' | 'lease' | 'verified' | 'denied';
   capabilities: string[];

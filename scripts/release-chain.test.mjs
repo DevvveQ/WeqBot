@@ -104,23 +104,6 @@ function syntheticStage(base, target, keys, { hostMode = 0o755 } = {}) {
   return stage;
 }
 
-function _candidateInputs(
-  base,
-  keys,
-  { version = '1.2.3', tag = 'v1.2.3', sourceCommit = 'b'.repeat(40) } = {},
-) {
-  const archives = [];
-  for (const target of Object.keys(RELEASE_TARGETS)) {
-    const stage = syntheticStage(base, target, keys);
-    const outfile = join(base, `candidate-${target}.tar.gz`);
-    {
-      // 命令式循环保持 test 简单；下面同步 pack 由 async 包装
-    }
-    archives.push({ target, stage, outfile });
-  }
-  return { version, tag, sourceCommit, archives };
-}
-
 test('五端候选归档、摘要往返、受控签名、重新组包、解压与校验', async (t) => {
   const base = mkdtempSync(join(tmpdir(), 'weqbot-release-chain-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -323,21 +306,71 @@ test('五端候选归档、摘要往返、受控签名、重新组包、解压�
   assert.throws(() => assertSeaNodeVersion('24.22.3'), /26\.13\.1/);
   assert.doesNotThrow(() => assertSeaNodeVersion('26.13.1'));
   assert.doesNotThrow(() => assertSeaNodeVersion('26.15.1'));
-  // 发布工作流：构建/打包/smoke 不持有签名私钥
+  // 发布工作流：构建/打包/smoke 不持有签名私钥；受控签名与发布只运行固定可信工具提交
   const workflow = readFileSync(
     new URL('../.github/workflows/release.yml', import.meta.url),
     'utf8',
   );
-  for (const job of ['build-candidates', 'handoff', 'package', 'verify-packages']) {
-    const start = workflow.indexOf(`  ${job}:`);
-    assert.ok(start >= 0, `缺少 job ${job}`);
-    const next = workflow.indexOf('\n  ', start + job.length + 4);
-    const section = workflow.slice(start, next > 0 ? next : undefined);
-    assert.doesNotMatch(section, /WEQ_RELEASE_SIGNING_KEY|WEQBOT_RELEASE_SIGNING_KEY/);
+  const jobSection = (name) => {
+    const pattern = new RegExp(`^  ${name}:$`, 'm');
+    const match = pattern.exec(workflow);
+    assert.ok(match, `缺少 job ${name}`);
+    const rest = workflow.slice(match.index + match[0].length);
+    const next = /^ {2}[a-zA-Z0-9_-]+:$/m.exec(rest);
+    return workflow.slice(
+      match.index,
+      next ? match.index + match[0].length + next.index : undefined,
+    );
+  };
+  for (const job of ['verify', 'build-candidates', 'handoff', 'package', 'verify-packages']) {
+    assert.doesNotMatch(
+      jobSection(job),
+      /secrets\.(?:WEQ|WEQBOT)_RELEASE_SIGNING_KEY|(?:WEQ|WEQBOT)_RELEASE_SIGNING_KEY\s*:/,
+      `${job} 不应持有签名私钥`,
+    );
   }
-  assert.match(workflow, /sign-handoff\.mjs/);
-  assert.match(workflow, /WEQBOT_RELEASE_SIGNING_KEY/);
-  assert.match(workflow, /variables\.WEQBOT_CONTROLLED_SIGNING|vars\.WEQBOT_CONTROLLED_SIGNING/);
+  assert.doesNotMatch(
+    jobSection('publish'),
+    /secrets\.(?:WEQ|WEQBOT)_RELEASE_SIGNING_KEY|(?:WEQ|WEQBOT)_RELEASE_SIGNING_KEY\s*:/,
+  );
+  const signJob = jobSection('sign-controlled');
+  assert.match(signJob, /WEQBOT_RELEASE_SIGNING_KEY/);
+  assert.match(signJob, /environment: weqbot-release-signing/);
+  assert.match(signJob, /permissions:\s*\n\s*contents: read/);
+  assert.match(signJob, /WEQBOT_TRUSTED_TOOLS_COMMIT/);
+  assert.match(signJob, /path: \.tools/);
+  assert.doesNotMatch(
+    signJob,
+    /ref: \$\{\{\s*(?:github\.event\.inputs\.tag|github\.ref|needs\.identity\.outputs\.source_commit)/,
+  );
+  assert.match(signJob, /verify-release-tag\.mjs/);
+  assert.match(signJob, /\.tools\/scripts\/sign-handoff\.mjs/);
+  const publishJob = jobSection('publish');
+  assert.match(publishJob, /WEQBOT_TRUSTED_TOOLS_COMMIT/);
+  assert.match(publishJob, /path: \.tools/);
+  assert.doesNotMatch(
+    publishJob,
+    /ref: \$\{\{\s*(?:github\.event\.inputs\.tag|github\.ref|needs\.identity\.outputs\.source_commit)/,
+  );
+  assert.match(publishJob, /verify-release-tag\.mjs/);
+  assert.match(publishJob, /\.tools\/scripts\/publish-release\.mjs/);
+  assert.match(publishJob, /--source-commit/);
+  assert.match(workflow, /vars\.WEQBOT_CONTROLLED_SIGNING == 'true'/);
+  assert.match(workflow, /vars\.WEQBOT_TRUSTED_TOOLS_COMMIT != ''/);
+  assert.match(
+    jobSection('build-candidates'),
+    /ref: \$\{\{\s*needs\.identity\.outputs\.source_commit\s*\}\}/,
+  );
+  assert.match(
+    jobSection('verify'),
+    /ref: \$\{\{\s*needs\.identity\.outputs\.source_commit\s*\}\}/,
+  );
+  assert.match(workflow, /verify-release-tag\.mjs/);
+  assert.match(workflow, /WEQBOT_SEA_NODE_VERSION: "26\.13\.1"/);
+  assert.match(workflow, /内置固定运行时，不需要系统 Node\.js/);
+  assert.match(workflow, /native\/<platform>\/<arch>\/nt_helper\.node/);
+  assert.doesNotMatch(workflow, /需要 Node\.js ≥ 22\.12\.0/);
+  assert.doesNotMatch(workflow, /原生组件目录可用/);
   // 发布命令保留 tag/预发布/覆盖语义
   const commands = releaseCommands({
     tag,
@@ -349,13 +382,21 @@ test('五端候选归档、摘要往返、受控签名、重新组包、解压�
   assert.deepEqual(commands[0].slice(0, 3), ['release', 'create', tag]);
   assert.ok(commands[0].includes('--prerelease'));
   assert.ok(commands[0].includes('--verify-tag'));
+  assert.ok(commands[0].includes('SHA256SUMS.txt'));
   const editCommands = releaseCommands({
     tag,
     version,
-    assets: ['a.tar.gz'],
+    assets: ['a.tar.gz', 'SHA256SUMS.txt'],
     notesFile: 'notes.md',
     releaseExists: true,
   });
   assert.deepEqual(editCommands[0].slice(0, 3), ['release', 'edit', tag]);
-  assert.deepEqual(editCommands[1], ['release', 'upload', tag, 'a.tar.gz', '--clobber']);
+  assert.deepEqual(editCommands[1], [
+    'release',
+    'upload',
+    tag,
+    'a.tar.gz',
+    'SHA256SUMS.txt',
+    '--clobber',
+  ]);
 });

@@ -155,6 +155,7 @@ test('进程内握手、失败回退与认证后角色能力校验', () => {
   assert.deepEqual(assertBotHostCapabilities(binding), botCaps);
   for (const patch of [
     { role: 'compat' as const },
+    { role: 'worker' as const },
     { apiVersion: 2 },
     { authenticated: false },
     { hostAuthorization: 'local' as const },

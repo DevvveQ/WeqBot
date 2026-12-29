@@ -2,9 +2,11 @@ name: Release
 
 # 固定 Bot 宿主必须在目标平台 runner 上用 Node 26 SEA 构建。
 # 默认流程：tag push/手动构建五端候选并生成按摘要核对的离线交接包，不发布未签产物。
-# 受控自动流程（可选）：仓库/环境保护变量 WEQBOT_CONTROLLED_SIGNING=true 且配置
-# weqbot-release-signing 环境的 WEQBOT_RELEASE_SIGNING_KEY 后，签名、组包、五端
-# 冒烟和发布分为独立 job；任何构建或 smoke job 都拿不到签名私钥。
+# 受控自动流程（可选）：仓库变量 WEQBOT_CONTROLLED_SIGNING=true 且 WEQBOT_TRUSTED_TOOLS_COMMIT
+# 指向受保护、经审核且已合入的不可变提交，并配置受保护环境 weqbot-release-signing 的
+# WEQBOT_RELEASE_SIGNING_KEY 后，签名、组包、五端冒烟和发布才运行；签名与发布只执行该固定
+# 工具提交里的脚本，候选源码提交与工具提交分开记录；签名前和发布前都会复核精确 tag。
+# 任何构建、候选脚本或 smoke job 都拿不到签名私钥。
 on:
   push:
     tags: ["v*"]
@@ -32,8 +34,14 @@ jobs:
     outputs:
       tag: ${{ steps.id.outputs.tag }}
       version: ${{ steps.id.outputs.version }}
+      source_commit: ${{ steps.id.outputs.source_commit }}
     steps:
-      - name: Validate tag
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Validate tag and resolve immutable commit
         id: id
         env:
           INPUT_TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -43,16 +51,27 @@ jobs:
             echo "::error::tag 不是 vX.Y.Z 形式（可带 -prerelease / +build）：$INPUT_TAG"
             exit 1
           fi
+          if ! commit=$(git rev-parse --verify "refs/tags/${INPUT_TAG}^{commit}" 2>/dev/null); then
+            echo "::error::tag 不存在：$INPUT_TAG"
+            exit 1
+          fi
+          if ! printf '%s' "$commit" | grep -Eq '^[a-f0-9]{40}$'; then
+            echo "::error::无法解析 tag 指向的不可变提交：$INPUT_TAG"
+            exit 1
+          fi
           version="${INPUT_TAG#v}"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$commit" >> "$GITHUB_OUTPUT"
 
   verify:
     runs-on: ubuntu-latest
+    needs: [identity]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.identity.outputs.source_commit }}
+          persist-credentials: false
           submodules: recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -80,7 +99,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ needs.identity.outputs.source_commit }}
+          persist-credentials: false
           submodules: recursive
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -93,11 +113,6 @@ jobs:
       - name: Fetch pinned native for target
         shell: bash
         run: pnpm native:fetch --platform ${{ matrix.target }}
-      - name: Resolve source commit
-        id: source
-        shell: bash
-        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      # 固定兼容 SEA 构建环境：仅此构建步骤切到 Node 26.13.1，不改仓库通用开发要求。
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.WEQBOT_SEA_NODE_VERSION }}
@@ -107,13 +122,16 @@ jobs:
         run: node scripts/verify-release-tools.mjs
       - name: Build unsigned fixed host candidate
         shell: bash
+        env:
+          SOURCE_COMMIT: ${{ needs.identity.outputs.source_commit }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
           node scripts/build-candidate.mjs \
             --target "${{ matrix.target }}" \
             --version "${{ needs.identity.outputs.version }}" \
             --tag "${{ needs.identity.outputs.tag }}" \
-            --source-commit "${{ steps.source.outputs.commit }}" \
+            --source-commit "$SOURCE_COMMIT" \
             --stage ".release/host/weqbot" \
             --out ".release/candidates/weqbot-candidate-${{ matrix.target }}.tar.gz"
       - uses: actions/upload-artifact@v4
@@ -129,14 +147,15 @@ jobs:
     outputs:
       version: ${{ needs.identity.outputs.version }}
       tag: ${{ needs.identity.outputs.tag }}
-      source_commit: ${{ steps.source.outputs.commit }}
-      handoff_file: ${{ steps.bundle.outputs.file }}
+      source_commit: ${{ needs.identity.outputs.source_commit }}
+      handoff_name: ${{ steps.bundle.outputs.name }}
       handoff_sha256: ${{ steps.bundle.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-          submodules: recursive
+          ref: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT || needs.identity.outputs.source_commit }}
+          path: .tools
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.WEQBOT_NODE_VERSION }}
@@ -145,40 +164,37 @@ jobs:
           pattern: weqbot-candidate-*
           path: .release/candidates
           merge-multiple: true
-      - name: Resolve source commit
-        id: source
-        shell: bash
-        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Create deterministic handoff bundle
         id: bundle
         shell: bash
         env:
           VERSION: ${{ needs.identity.outputs.version }}
           TAG: ${{ needs.identity.outputs.tag }}
-          COMMIT: ${{ steps.source.outputs.commit }}
+          COMMIT: ${{ needs.identity.outputs.source_commit }}
         run: |
           set -euo pipefail
+          mkdir -p .release
           file=".release/weqbot-handoff-${TAG}.tar.gz"
-          node scripts/release-handoff.mjs \
+          node .tools/scripts/release-handoff.mjs \
             --candidates-dir .release/candidates \
             --out "$file" \
             --tag "$TAG" \
             --version "$VERSION" \
             --source-commit "$COMMIT"
           sha=$(node -e "const c=require('node:crypto'),fs=require('node:fs');console.log(c.createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "$file")
-          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "name=weqbot-handoff-${TAG}.tar.gz" >> "$GITHUB_OUTPUT"
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: weqbot-handoff-${{ needs.identity.outputs.version }}
-          path: ${{ steps.bundle.outputs.file }}
+          path: .release/weqbot-handoff-${{ needs.identity.outputs.tag }}.tar.gz
           if-no-files-found: error
       - name: Publish handoff summary
         env:
           VERSION: ${{ needs.identity.outputs.version }}
           TAG: ${{ needs.identity.outputs.tag }}
-          COMMIT: ${{ steps.source.outputs.commit }}
-          FILE: ${{ steps.bundle.outputs.file }}
+          COMMIT: ${{ needs.identity.outputs.source_commit }}
+          FILE: ${{ steps.bundle.outputs.name }}
           SHA: ${{ steps.bundle.outputs.sha256 }}
         run: |
           {
@@ -187,20 +203,21 @@ jobs:
             echo "- 交接包：\`${FILE}\`"
             echo "- SHA-256：\`${SHA}\`"
             echo ""
-            echo "未签候选不能作为正式包发布。把上述 artifact 下载到受控签名环境（已有 WeQ 发布密钥的受控任务，不假定 WeqBot 仓配置 WeQ 私钥）后按摘要签名："
+            echo "未签候选不能作为正式包发布。把上述 artifact 下载到受控签名环境（已有 WeQ 发布密钥的受控任务，不假定 WeqBot 仓配置 WeQ 私钥），用受审可信工具提交中的脚本按摘要签名："
             echo '```bash'
-            echo "node scripts/sign-handoff.mjs --handoff <handoff.tar.gz> --expected-sha256 ${SHA} --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT} --out signed/"
+            echo "node scripts/verify-release-tag.mjs --repo <owner/repo> --tag ${TAG} --source-commit ${COMMIT}"
+            echo "node scripts/sign-handoff.mjs --handoff ${FILE} --expected-sha256 ${SHA} --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT} --out signed/"
             echo "node scripts/package-release.mjs --signed-dir signed --out dist/release --version ${VERSION} --tag ${TAG} --source-commit ${COMMIT}"
             echo "node scripts/verify-release-set.mjs --dir dist/release --target <target> --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT}"
-            echo "node scripts/publish-release.mjs --tag ${TAG} --version ${VERSION} --assets-dir dist/release --notes-file notes.md"
+            echo "node scripts/publish-release.mjs --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT} --assets-dir dist/release --notes-file notes.md"
             echo '```'
-            echo "如需在 Actions 内自动完成，须先配置受保护环境 \`weqbot-release-signing\` 的 \`WEQBOT_RELEASE_SIGNING_KEY\` 并设置变量 \`WEQBOT_CONTROLLED_SIGNING=true\`（当前未设置时不会发布未签候选）。"
+            echo "如需在 Actions 内自动完成，须先配置受保护环境 \`weqbot-release-signing\` 的 \`WEQBOT_RELEASE_SIGNING_KEY\`、变量 \`WEQBOT_CONTROLLED_SIGNING=true\` 和不可变受审工具提交变量 \`WEQBOT_TRUSTED_TOOLS_COMMIT\`；任意一项未配置时只产出交接包，不发布未签候选。"
           } >> "$GITHUB_STEP_SUMMARY"
 
   sign-controlled:
     name: Controlled sign review bundle
     needs: [identity, handoff]
-    if: ${{ vars.WEQBOT_CONTROLLED_SIGNING == 'true' }}
+    if: ${{ vars.WEQBOT_CONTROLLED_SIGNING == 'true' && vars.WEQBOT_TRUSTED_TOOLS_COMMIT != '' }}
     environment: weqbot-release-signing
     permissions:
       contents: read
@@ -208,15 +225,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-          submodules: recursive
+          ref: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+          path: .tools
+          persist-credentials: false
+      - name: Verify trusted tools revision
+        shell: bash
+        env:
+          TOOLS_COMMIT: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOOLS_COMMIT" | grep -Eq '^[a-f0-9]{40}$'
+          test "$(git -C .tools rev-parse HEAD)" = "$TOOLS_COMMIT"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.WEQBOT_NODE_VERSION }}
       - uses: actions/download-artifact@v4
         with:
           name: weqbot-handoff-${{ needs.identity.outputs.version }}
-          path: .release
+          path: .release/handoff
+      - name: Verify release tag before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.handoff.outputs.tag }}
+          COMMIT: ${{ needs.handoff.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          node .tools/scripts/verify-release-tag.mjs --repo "$REPO" --tag "$TAG" --source-commit "$COMMIT"
       - name: Sign reviewed handoff artifact only
         env:
           WEQBOT_RELEASE_SIGNING_KEY: ${{ secrets.WEQBOT_RELEASE_SIGNING_KEY }}
@@ -224,11 +259,11 @@ jobs:
           VERSION: ${{ needs.handoff.outputs.version }}
           COMMIT: ${{ needs.handoff.outputs.source_commit }}
           HANDOFF_SHA: ${{ needs.handoff.outputs.handoff_sha256 }}
-          HANDOFF_FILE: ${{ needs.handoff.outputs.handoff_file }}
+          HANDOFF_NAME: ${{ needs.handoff.outputs.handoff_name }}
         run: |
           set -euo pipefail
-          node scripts/sign-handoff.mjs \
-            --handoff "$HANDOFF_FILE" \
+          node .tools/scripts/sign-handoff.mjs \
+            --handoff ".release/handoff/$HANDOFF_NAME" \
             --expected-sha256 "$HANDOFF_SHA" \
             --tag "$TAG" \
             --version "$VERSION" \
@@ -243,15 +278,24 @@ jobs:
   package:
     name: Package signed release variants
     needs: [identity, handoff, sign-controlled]
-    if: ${{ needs.sign-controlled.result == 'success' }}
+    if: ${{ needs.sign-controlled.result == 'success' && vars.WEQBOT_TRUSTED_TOOLS_COMMIT != '' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-          submodules: recursive
+          ref: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+          path: .tools
+          persist-credentials: false
+      - name: Verify trusted tools revision
+        shell: bash
+        env:
+          TOOLS_COMMIT: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOOLS_COMMIT" | grep -Eq '^[a-f0-9]{40}$'
+          test "$(git -C .tools rev-parse HEAD)" = "$TOOLS_COMMIT"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.WEQBOT_NODE_VERSION }}
@@ -266,7 +310,7 @@ jobs:
           COMMIT: ${{ needs.handoff.outputs.source_commit }}
         run: |
           set -euo pipefail
-          node scripts/package-release.mjs \
+          node .tools/scripts/package-release.mjs \
             --signed-dir .release/signed \
             --out .release/packages \
             --version "$VERSION" \
@@ -281,7 +325,7 @@ jobs:
   verify-packages:
     name: Smoke ${{ matrix.target }}
     needs: [identity, handoff, package]
-    if: ${{ needs.package.result == 'success' }}
+    if: ${{ needs.package.result == 'success' && vars.WEQBOT_TRUSTED_TOOLS_COMMIT != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -295,8 +339,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-          submodules: recursive
+          ref: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+          path: .tools
+          persist-credentials: false
+      - name: Verify trusted tools revision
+        shell: bash
+        env:
+          TOOLS_COMMIT: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOOLS_COMMIT" | grep -Eq '^[a-f0-9]{40}$'
+          test "$(git -C .tools rev-parse HEAD)" = "$TOOLS_COMMIT"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.WEQBOT_NODE_VERSION }}
@@ -314,7 +367,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          node scripts/verify-release-set.mjs \
+          node .tools/scripts/verify-release-set.mjs \
             --dir .release/packages \
             --target "$TARGET" \
             --tag "$TAG" \
@@ -324,15 +377,24 @@ jobs:
   publish:
     name: Publish verified release
     needs: [identity, handoff, package, verify-packages]
-    if: ${{ vars.WEQBOT_CONTROLLED_SIGNING == 'true' && ((github.event_name == 'push' && github.ref_type == 'tag') || github.event_name == 'workflow_dispatch') }}
+    if: ${{ vars.WEQBOT_CONTROLLED_SIGNING == 'true' && vars.WEQBOT_TRUSTED_TOOLS_COMMIT != '' && ((github.event_name == 'push' && github.ref_type == 'tag') || github.event_name == 'workflow_dispatch') }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
-          submodules: recursive
+          ref: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+          path: .tools
+          persist-credentials: false
+      - name: Verify trusted tools revision
+        shell: bash
+        env:
+          TOOLS_COMMIT: ${{ vars.WEQBOT_TRUSTED_TOOLS_COMMIT }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOOLS_COMMIT" | grep -Eq '^[a-f0-9]{40}$'
+          test "$(git -C .tools rev-parse HEAD)" = "$TOOLS_COMMIT"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.WEQBOT_NODE_VERSION }}
@@ -340,6 +402,15 @@ jobs:
         with:
           name: weqbot-packages-${{ needs.identity.outputs.version }}
           path: .release/packages
+      - name: Verify release tag before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.handoff.outputs.tag }}
+          COMMIT: ${{ needs.handoff.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          node .tools/scripts/verify-release-tag.mjs --repo "$REPO" --tag "$TAG" --source-commit "$COMMIT"
       - name: Write release notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -349,15 +420,15 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
-          WeqBot ${VERSION} 的预编译包，五个平台各有两种形态：
+          WeqBot ${VERSION} 的预编译包，五个平台各有两种形态。两者都通过固定入口 \`weq-bot\` 启动，内置固定运行时，不需要系统 Node.js：
 
-          | 形态 | 资产后缀 | 需要本机 Node |
+          | 形态 | 资产后缀 | 附带运行时 |
           | --- | --- | --- |
-          | 自带运行时 | \`-with-node\` | 不需要（包内自带 Node ${WEQBOT_NODE_VERSION}） |
-          | 自带 Node | 无后缀 | 需要 Node.js ≥ 22.12.0 |
+          | 自带兼容 Node | \`-with-node\` | 额外附带 Node ${WEQBOT_NODE_VERSION}（兼容原 with-node 分发形态） |
+          | 仅固定宿主 | 无后缀 | 不附带额外 Node |
 
           平台：\`win32-x64\`、\`linux-x64\`、\`linux-arm64\`、\`darwin-x64\`、\`darwin-arm64\`。
-          每个包都带该平台的原生组件与 WebUI 静态资源，解压后：
+          每个包都带固定入口 \`weq-bot\`（配 \`weq-bot.sig\`）、该平台的原生组件与 WebUI 静态资源；固定入口会校验组件清单、native 目录与原生组件证明。原生组件位于包内固定的 \`native/<platform>/<arch>/nt_helper.node\`（配 \`native/.installed.json\` 与 \`native/pinned.json\`），不接受 \`--native-dir\` 或 \`WEQBOT_NATIVE_DIR\` 改到别处。解压后：
 
           \`\`\`bash
           ./weqbot --help          # Windows: weqbot.cmd --help
@@ -365,8 +436,7 @@ jobs:
           ./weqbot --account <uin> # 直接上线某个账号
           \`\`\`
 
-          解压前先校验：\`sha256sum -c SHA256SUMS.txt\`（Windows 用 \`certutil\` 或 \`Get-FileHash\` 对照）。
-          原生组件目录可用 \`--native-dir\` / \`WEQBOT_NATIVE_DIR\` 改到别处。
+          解压前先校验十包：\`sha256sum -c SHA256SUMS.txt\`（Windows 用 \`certutil\` 或 \`Get-FileHash\` 对照）。Release 资产包含五端两变体完整十包以及 \`SHA256SUMS.txt\`。
           NOTES
           changes=$(gh api "repos/${REPO}/releases/generate-notes" -f tag_name="$TAG" --jq '.body' 2>/dev/null || true)
           if [ -n "$changes" ]; then
@@ -377,11 +447,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.handoff.outputs.tag }}
           VERSION: ${{ needs.handoff.outputs.version }}
+          COMMIT: ${{ needs.handoff.outputs.source_commit }}
           NOTES_FILE: ${{ runner.temp }}/notes.md
         run: |
           set -euo pipefail
-          node scripts/publish-release.mjs \
+          node .tools/scripts/publish-release.mjs \
             --tag "$TAG" \
             --version "$VERSION" \
+            --source-commit "$COMMIT" \
             --assets-dir .release/packages \
             --notes-file "$NOTES_FILE"
