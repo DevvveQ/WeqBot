@@ -1134,9 +1134,13 @@ export class SignPolicyRuntime {
       }
       const currentStamp = readStampSync(wrapperPath);
       if (!sameIdentityStamp(state.lastStamp, currentStamp)) {
+        const streak = state.fileChangeStreak + 1;
         this.preparePath(target, wrapperPath, scanner, state.prefetch);
+        state.fileChangeStreak = streak;
         state.pending = true;
         state.pendingForce = true;
+        const wait = this.fileChangeDelay(streak);
+        if (wait > 0) await delay(wait);
         return;
       }
       state.fileChangeStreak = 0;
