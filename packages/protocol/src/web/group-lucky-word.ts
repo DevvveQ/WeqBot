@@ -23,6 +23,9 @@ import { isLuckyWordDailyLimitMessage, LUCKY_WORD_DAILY_LIMIT_MESSAGE } from './
 /** 幸运字符图片 CDN 前缀；回包里的 `url_prefix` 缺失时用它。 */
 export const GROUP_LUCKY_WORD_IMAGE_PREFIX = 'https://tianquan.gtimg.cn/groupluckyword/item';
 
+/** 当前账号不是群主或管理员，无法操作群幸运字符时展示的提示。 */
+export const GROUP_LUCKY_WORD_PERMISSION_MESSAGE = '仅群主或管理员可以操作群幸运字符。';
+
 /** 群人数档位对应的点亮规则。 */
 export interface GroupLuckyWordLightUpConfig {
   /** 该档位最小群成员数（含）。 */
@@ -104,6 +107,11 @@ export interface GroupLuckyWordPage {
   memberPrivilege: number;
 }
 
+/** 切换群默认幸运字符的结果；普通群成员无权限属于正常结果，不抛错。 */
+export interface GroupLuckyWordEquipResult {
+  permissionDenied: boolean;
+}
+
 /**
  * 抽取结果：新词 + 抽取者。
  *
@@ -183,7 +191,7 @@ export class GroupLuckyWordError extends Error {
   constructor(
     message: string,
     readonly retcode?: number,
-    readonly kind?: 'daily-limit',
+    readonly kind?: 'daily-limit' | 'permission',
   ) {
     super(message);
     this.name = 'GroupLuckyWordError';
@@ -195,17 +203,28 @@ function authRetcode(code: number | undefined): boolean {
   return code === 41 || code === -3000 || code === -10000;
 }
 
+/** QQ 对非群主 / 管理员操作返回 `user auth unpass`。 */
+function isPermissionMessage(message: string): boolean {
+  return /user\s+auth\s+unpass/i.test(message);
+}
+
 function ensureOk(ret: RawCallResult, action: string): void {
   const code = ret.retcode ?? 0;
   if (code === 0) return;
   const message = ret.retmsg ?? ret.msg ?? '';
-  const kind = isLuckyWordDailyLimitMessage(message) ? 'daily-limit' : undefined;
+  const kind = isLuckyWordDailyLimitMessage(message)
+    ? 'daily-limit'
+    : isPermissionMessage(message)
+      ? 'permission'
+      : undefined;
   const detail =
     kind === 'daily-limit'
       ? LUCKY_WORD_DAILY_LIMIT_MESSAGE
-      : message
-        ? `${action}失败：${message}`
-        : `${action}失败（返回码 ${code}）`;
+      : kind === 'permission'
+        ? GROUP_LUCKY_WORD_PERMISSION_MESSAGE
+        : message
+          ? `${action}失败：${message}`
+          : `${action}失败（返回码 ${code}）`;
   if (authRetcode(code)) throw new WebAuthError(detail, code);
   throw new GroupLuckyWordError(detail, code, kind);
 }
@@ -372,21 +391,32 @@ export async function fetchGroupLuckyWordList(
   };
 }
 
-/** 把群默认幸运字符切换为已抽取的某个字符。写操作，不自动重放。 */
+/**
+ * 把群默认幸运字符切换为已抽取的某个字符。写操作，不自动重放。
+ *
+ * 非群主 / 管理员返回 `{ permissionDenied: true }`，属于预期结果，不抛错。
+ */
 export async function equipGroupLuckyWord(
   cred: WebCredential,
   groupCode: string,
   wordId: string,
-): Promise<void> {
+): Promise<GroupLuckyWordEquipResult> {
   const id = String(wordId ?? '').trim();
   if (!id) throw new Error('幸运字符标识不能为空');
-  await postLuckyWord(
-    cred,
-    'equip',
-    { group_code: groupCodeValue(groupCode), word_id: id },
-    '切换群幸运字符',
-    false,
-  );
+  try {
+    await postLuckyWord(
+      cred,
+      'equip',
+      { group_code: groupCodeValue(groupCode), word_id: id },
+      '切换群幸运字符',
+      false,
+    );
+  } catch (error) {
+    if (error instanceof GroupLuckyWordError && error.kind === 'permission')
+      return { permissionDenied: true };
+    throw error;
+  }
+  return { permissionDenied: false };
 }
 
 /** 抽取一个新的群幸运字符。写操作，不自动重放。 */

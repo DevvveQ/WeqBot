@@ -248,6 +248,18 @@ test('今日次数用完按正常结果返回，不再当服务错误', async ()
   });
 });
 
+test('普通成员切换默认字符按无权限结果返回，不抛服务错误', async () => {
+  transport([{ retcode: 100, msg: 'user auth unpass' }]);
+  assert.deepEqual(await equipGroupLuckyWord(cred, '839351743', '23'), {
+    permissionDenied: true,
+  });
+
+  transport([{ retcode: 0, retmsg: 'success', data: {} }]);
+  assert.deepEqual(await equipGroupLuckyWord(cred, '839351743', '23'), {
+    permissionDenied: false,
+  });
+});
+
 test('抽取失败不重放（写操作只发一次）', async () => {
   let attempts = 0;
   globalThis.fetch = (async () => {
