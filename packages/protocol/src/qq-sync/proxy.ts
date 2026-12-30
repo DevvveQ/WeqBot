@@ -3,3 +3,5 @@ export * from './frame';
 export * from './recall';
 
 export const MSG_PUSH_COMMAND = 'trpc.msg.olpush.OlPushService.MsgPush';
+
+export { decodeLocationReqPush } from './lbs-push';

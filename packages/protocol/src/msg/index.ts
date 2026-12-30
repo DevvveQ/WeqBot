@@ -240,3 +240,4 @@ export type {
   GroupReadResult,
   C2cReadResult,
 } from './read-report';
+export * from '../qq-sync/lbs-push';

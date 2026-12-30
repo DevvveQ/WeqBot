@@ -198,6 +198,7 @@ import {
   SetGroupSpecialTitle,
   StartLocationShare,
   ReportLocation,
+  QueryLocation,
   TranslateEnToZh,
   getQzoneFeedDetail,
   getQzoneFeeds,
@@ -2145,7 +2146,8 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
         const result = await ReportLocation.invoke(nt, sessionId, {
           scene: isGroup ? 'group' : 'c2c',
           peer: (isGroup ? params.groupId : params.userId)!,
-          ...(isGroup ? {} : { selfUin: selfId }),
+          // report_location 的会话键即使群聊也需要 selfUin（1.3 是自己的 QQ 号）。
+          selfUin: selfId,
           longitude: params.longitude,
           latitude: params.latitude,
           ...(params.extra !== undefined ? { extra: params.extra } : {}),
@@ -2154,6 +2156,46 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
           throw new Error(`上报位置共享失败：code=${result.code} ${result.message}`);
         }
         return { code: result.code, message: result.message, interval: result.interval };
+      },
+      async query(params) {
+        const isGroup = params.groupId !== undefined;
+        const result = await QueryLocation.invoke(nt, sessionId, {
+          scene: isGroup ? 'group' : 'c2c',
+          peer: (isGroup ? params.groupId : params.userId)!,
+          ...(isGroup ? {} : { selfUin: selfId }),
+          ...(params.mode !== undefined ? { mode: params.mode } : {}),
+        });
+        if (!result.ok) {
+          throw new Error(`查询位置共享失败：code=${result.code} ${result.message}`);
+        }
+        return {
+          code: result.code,
+          message: result.message,
+          members: result.members,
+          selfUin: selfId,
+          creatorUin: result.creatorUin,
+          startedAt: result.startedAt,
+          status: result.status,
+          interval: result.interval,
+          field7: result.field7,
+        };
+      },
+      async stop(params) {
+        const isGroup = params.groupId !== undefined;
+        const scene: 'group' | 'c2c' = isGroup ? 'group' : 'c2c';
+        const request = {
+          operation: 3 as const,
+          scene,
+          peer: (isGroup ? params.groupId : params.userId)!,
+          ...(isGroup ? {} : { selfUin: selfId }),
+          longitude: params.longitude,
+          latitude: params.latitude,
+        };
+        const result = await StartLocationShare.invoke(nt, sessionId, request);
+        if (!result.ok) {
+          throw new Error(`退出位置共享失败：code=${result.code} ${result.message}`);
+        }
+        return { code: result.code, message: result.message };
       },
     },
 

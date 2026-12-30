@@ -1640,7 +1640,7 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
   },
   send_location_share: {
     description:
-      '发起位置共享并发送位置共享卡片。坐标使用 GCJ-02、经度在前；停止调用 update_location_share 约 60 秒后房间结束。',
+      '发起位置共享并发送位置共享卡片。坐标使用 GCJ-02、经度在前；退出调用 stop_location_share，不报约 60 秒后房间也会结束。',
     inputSchema: input(
       {
         group_id: groupId('群号；与 user_id 二选一'),
@@ -1661,6 +1661,30 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
         longitude: { type: 'number', description: '经度（GCJ-02）' },
         latitude: { type: 'number', description: '纬度（GCJ-02）' },
         extra: { type: 'number', description: '抓包里语义未确认的附加数值；缺省 0' },
+      },
+      ['longitude', 'latitude'],
+    ),
+  },
+  query_location_share: {
+    description:
+      '查询位置共享房间的成员位置与状态。mode=0 表示定时轮询，mode=1 表示主动查询（缺省）。',
+    inputSchema: input({
+      group_id: groupId('群号；与 user_id 二选一'),
+      user_id: userId('QQ 号；与 group_id 二选一'),
+      mode: int('查询模式：0 定时轮询，1 主动查询', {
+        enum: [0, 1],
+        default: 1,
+      }),
+    }),
+  },
+  stop_location_share: {
+    description: '显式退出位置共享；需要带上最后经纬度，退出后不再调用 update_location_share。',
+    inputSchema: input(
+      {
+        group_id: groupId('群号；与 user_id 二选一'),
+        user_id: userId('QQ 号；与 group_id 二选一'),
+        longitude: { type: 'number', description: '最后经度（GCJ-02）' },
+        latitude: { type: 'number', description: '最后纬度（GCJ-02）' },
       },
       ['longitude', 'latitude'],
     ),

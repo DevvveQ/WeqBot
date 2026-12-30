@@ -856,6 +856,42 @@ export interface FontBackend {
   }): Promise<{ inputPath: string; outputPath: string; pipelineVersion: number }>;
 }
 
+/** 位置共享房间里的一个成员。 */
+export interface LocationShareMember {
+  /** 成员 QQ 号。 */
+  uin: number;
+  /** 进入共享的时间（unix 秒）。 */
+  joinedAt: number;
+  /** 经度（GCJ-02）；没上报过时为 0。 */
+  longitude: number;
+  /** 纬度（GCJ-02）；没上报过时为 0。 */
+  latitude: number;
+  /** 该成员最近一次上报的 `extra`（语义未确认）。 */
+  extra: number;
+  /** 最近一次上报时间（unix 秒）。 */
+  reportedAt: number;
+}
+
+/** 位置共享房间查询结果。 */
+export interface LocationShareRoom {
+  code: number;
+  message: string;
+  /** 房间成员（含自己）。 */
+  members: LocationShareMember[];
+  /** 自己的 QQ 号。 */
+  selfUin: number;
+  /** 房间创建者的 QQ 号。 */
+  creatorUin: number;
+  /** 共享开始时间（unix 秒）。 */
+  startedAt: number;
+  /** 房间状态，1 进行中 / 2 已结束。 */
+  status: number;
+  /** 服务端建议的查询间隔（秒）。 */
+  interval: number;
+  /** 原始查询间隔。 */
+  field7?: number;
+}
+
 /** 位置共享（`QQLBSShareSvc`）。 */
 export interface LocationShareBackend {
   /** 发起共享并发送「发起了位置共享」卡片。 */
@@ -874,6 +910,15 @@ export interface LocationShareBackend {
     latitude: number;
     extra?: number;
   }): Promise<{ code: number; message: string; interval: number }>;
+  /** 查询房间里的成员位置与状态；mode 0 = 定时轮询，1 = 主动查询。 */
+  query(params: { groupId?: number; userId?: number; mode?: 0 | 1 }): Promise<LocationShareRoom>;
+  /** 显式退出共享，上报最后经纬度。 */
+  stop(params: {
+    groupId?: number;
+    userId?: number;
+    longitude: number;
+    latitude: number;
+  }): Promise<{ code: number; message: string }>;
 }
 
 /** 下载 rkey（0x9067_202）。 */

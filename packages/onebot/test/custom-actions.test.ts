@@ -43,6 +43,8 @@ test('后端没有对应能力时，自定义扩展 action 不注册', () => {
     'get_group_gift_list',
     'send_location_share',
     'update_location_share',
+    'query_location_share',
+    'stop_location_share',
     'get_qq_show_url',
   ]) {
     assert.ok(skipped.includes(name), `${name} 应该被跳过`);
@@ -66,6 +68,17 @@ test('后端补上能力后，自定义扩展 action 全部出现', () => {
     location: {
       start: async () => ({ code: 0, message: '', send: { sequence: 1 } }),
       report: async () => ({ code: 0, message: '', interval: 2 }),
+      query: async () => ({
+        code: 0,
+        message: '',
+        members: [],
+        selfUin: 10001,
+        creatorUin: 10001,
+        startedAt: 0,
+        status: 1,
+        interval: 2,
+      }),
+      stop: async () => ({ code: 0, message: '' }),
     },
     profile: {
       setProfile: async () => {},
@@ -92,6 +105,8 @@ test('后端补上能力后，自定义扩展 action 全部出现', () => {
     'get_group_gift_list',
     'send_location_share',
     'update_location_share',
+    'query_location_share',
+    'stop_location_share',
     'get_qq_show_url',
   ]) {
     assert.ok(registry.has(name), `${name} 应该注册`);
@@ -218,6 +233,27 @@ test('send_emoji_bounce / send_bubble_msg 路由到群或私聊', async () => {
 test('位置共享 action 转发坐标并返回 message_id', async () => {
   const starts: unknown[] = [];
   const reports: unknown[] = [];
+  const queries: unknown[] = [];
+  const stops: unknown[] = [];
+  const room = {
+    code: 0,
+    message: 'ok',
+    members: [
+      {
+        uin: 10001,
+        joinedAt: 100,
+        longitude: 116.397,
+        latitude: 39.908,
+        extra: 0,
+        reportedAt: 101,
+      },
+    ],
+    selfUin: 10001,
+    creatorUin: 10001,
+    startedAt: 100,
+    status: 1,
+    interval: 2,
+  };
   const backend = makeBackend({
     location: {
       start: async (params) => {
@@ -227,6 +263,14 @@ test('位置共享 action 转发坐标并返回 message_id', async () => {
       report: async (params) => {
         reports.push(params);
         return { code: 0, message: 'ok', interval: 2 };
+      },
+      query: async (params) => {
+        queries.push(params);
+        return room;
+      },
+      stop: async (params) => {
+        stops.push(params);
+        return { code: 0, message: 'ok' };
       },
     },
   });
@@ -257,6 +301,29 @@ test('位置共享 action 转发坐标并返回 message_id', async () => {
     longitude: 116.4,
     latitude: 39.9,
     extra: 100,
+  });
+
+  const query = await registry.call('query_location_share', { group_id: 30003, mode: 0 }, ctx);
+  assert.deepEqual(query.data, room);
+  assert.deepEqual(queries[0], { groupId: 30003, mode: 0 });
+
+  const queryDefault = await registry.call('query_location_share', { user_id: 20002 }, ctx);
+  assert.equal(queryDefault.status, 'ok');
+  assert.deepEqual(queries[1], { userId: 20002 });
+
+  const invalidMode = await registry.call('query_location_share', { user_id: 20002, mode: 2 }, ctx);
+  assert.equal(invalidMode.retcode, 1400);
+
+  const stop = await registry.call(
+    'stop_location_share',
+    { user_id: 20002, longitude: 116.41, latitude: 39.91 },
+    ctx,
+  );
+  assert.deepEqual(stop.data, { code: 0, message: 'ok' });
+  assert.deepEqual(stops[0], {
+    userId: 20002,
+    longitude: 116.41,
+    latitude: 39.91,
   });
 
   const invalid = await registry.call(

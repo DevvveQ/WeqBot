@@ -103,6 +103,8 @@ export {
   type GroupMemberInfo,
   type HistoryMessage,
   type LocationShareBackend,
+  type LocationShareMember,
+  type LocationShareRoom,
   type LoginInfo,
   type MiscBackend,
   type OneBotBackend,

@@ -2,9 +2,9 @@
   "version": 1,
   "generatedFrom": "packages/onebot/src/actions",
   "totals": {
-    "actions": 216,
+    "actions": 218,
     "groups": 14,
-    "withParams": 196
+    "withParams": 198
   },
   "deniedActions": [
     "send_redbag",
@@ -7395,7 +7395,7 @@
         {
           "name": "send_location_share",
           "summary": "发起位置共享并发送位置共享卡片",
-          "description": "发起位置共享并发送位置共享卡片。坐标使用 GCJ-02、经度在前；停止调用 update_location_share 约 60 秒后房间结束。",
+          "description": "发起位置共享并发送位置共享卡片。坐标使用 GCJ-02、经度在前；退出调用 stop_location_share，不报约 60 秒后房间也会结束。",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -7493,6 +7493,99 @@
             "longitude",
             "latitude",
             "extra"
+          ],
+          "required": [
+            "longitude",
+            "latitude"
+          ],
+          "denied": false,
+          "capability": {
+            "mode": "predicate"
+          },
+          "write": false
+        },
+        {
+          "name": "query_location_share",
+          "summary": "查询位置共享房间的成员位置与状态",
+          "description": "查询位置共享房间的成员位置与状态。mode=0 表示定时轮询，mode=1 表示主动查询（缺省）。",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "group_id": {
+                "type": "integer",
+                "description": "群号；与 user_id 二选一",
+                "minimum": 1,
+                "x-role": "group_id"
+              },
+              "user_id": {
+                "type": "integer",
+                "description": "QQ 号；与 group_id 二选一",
+                "minimum": 1,
+                "x-role": "user_id"
+              },
+              "mode": {
+                "type": "integer",
+                "description": "查询模式：0 定时轮询，1 主动查询",
+                "enum": [
+                  0,
+                  1
+                ],
+                "default": 1
+              }
+            },
+            "additionalProperties": true
+          },
+          "params": [
+            "group_id",
+            "user_id",
+            "mode"
+          ],
+          "required": [],
+          "denied": false,
+          "capability": {
+            "mode": "predicate"
+          },
+          "write": false
+        },
+        {
+          "name": "stop_location_share",
+          "summary": "退出位置共享并上报最后经纬度",
+          "description": "显式退出位置共享；需要带上最后经纬度，退出后不再调用 update_location_share。",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "group_id": {
+                "type": "integer",
+                "description": "群号；与 user_id 二选一",
+                "minimum": 1,
+                "x-role": "group_id"
+              },
+              "user_id": {
+                "type": "integer",
+                "description": "QQ 号；与 group_id 二选一",
+                "minimum": 1,
+                "x-role": "user_id"
+              },
+              "longitude": {
+                "type": "number",
+                "description": "最后经度（GCJ-02）"
+              },
+              "latitude": {
+                "type": "number",
+                "description": "最后纬度（GCJ-02）"
+              }
+            },
+            "required": [
+              "longitude",
+              "latitude"
+            ],
+            "additionalProperties": true
+          },
+          "params": [
+            "group_id",
+            "user_id",
+            "longitude",
+            "latitude"
           ],
           "required": [
             "longitude",

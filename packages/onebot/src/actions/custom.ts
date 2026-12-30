@@ -238,6 +238,51 @@ const updateLocationShare = defineAction(
   { available: (backend) => typeof backend.location?.report === 'function' },
 );
 
+function optionalLocationMode(raw: JsonObject): 0 | 1 | undefined {
+  const value = raw.mode;
+  if (value === undefined || value === null) return undefined;
+  if (value !== 0 && value !== 1) {
+    throw new ParamError('mode 必须是 0（定时）或 1（主动）');
+  }
+  return value;
+}
+
+const queryLocationShare = defineAction(
+  {
+    name: 'query_location_share',
+    summary: '查询位置共享房间的成员位置与状态',
+    parse: (raw) => ({
+      target: parseTarget(raw),
+      mode: optionalLocationMode(raw),
+    }),
+    run: async ({ target, mode }, ctx) =>
+      ctx.backend.location!.query({
+        ...target,
+        ...(mode !== undefined ? { mode } : {}),
+      }),
+  },
+  { available: (backend) => typeof backend.location?.query === 'function' },
+);
+
+const stopLocationShare = defineAction(
+  {
+    name: 'stop_location_share',
+    summary: '退出位置共享并上报最后经纬度',
+    parse: (raw) => ({
+      target: parseTarget(raw),
+      longitude: requiredCoord(raw, 'longitude', 180),
+      latitude: requiredCoord(raw, 'latitude', 90),
+    }),
+    run: async ({ target, longitude, latitude }, ctx) =>
+      ctx.backend.location!.stop({
+        ...target,
+        longitude,
+        latitude,
+      }),
+  },
+  { available: (backend) => typeof backend.location?.stop === 'function' },
+);
+
 const getQqShowUrl = defineAction(
   {
     name: 'get_qq_show_url',
@@ -257,5 +302,7 @@ export const CUSTOM_ACTIONS = [
   getGroupGiftList,
   sendLocationShare,
   updateLocationShare,
+  queryLocationShare,
+  stopLocationShare,
   getQqShowUrl,
 ];

@@ -3,9 +3,9 @@
  *
  * 三条命令都是 **raw SSO**（不套 OIDB 信封），`needSign = false`：
  *
- *   QQLBSShareSvc.room_operation    发起 / 进入共享
+ *   QQLBSShareSvc.room_operation    发起 / 加入 / 退出共享
  *   QQLBSShareSvc.report_location   周期上报自己的坐标
- *   QQLBSShareSvc.query_location    拉取房间里所有成员的最新坐标（命令名见下）
+ *   QQLBSShareSvc.room_query    拉取房间里所有成员的最新坐标（命令名见下）
  *
  * ## 会话键（三条命令的 field 1）
  *
@@ -32,13 +32,13 @@
  *
  * 房间靠 `report_location` 心跳续命（响应里的 `interval` 告诉下次多久再报，
  * 实测 2 秒）。停止上报约 60 秒后服务端把房间标记为已结束（查询响应 `status`
- * 从 1 变 2），所以**「退出共享」不需要单独的命令** —— 不报即可。
+ * 从 1 变 2），主动退出用 room_operation op=3，停止上报仅作兜底。
  *
  * ## 坐标
  *
  * **GCJ-02**，**经度在前**，double。`report_location` 的 field 4 是每次调用都
  * 变的 double（实测 70~255），服务端原样存下并在查询响应的成员条目 field 5 回显；
- * 语义未确认，疑似定位精度半径。给个稳定值即可，服务端不校验。
+ * 语义未确认，疑似朝向。给个稳定值即可，服务端不校验。
  *
  * ## 消息卡片不在这里
  *
@@ -59,10 +59,11 @@ import type { SendElement } from './send-elements';
  * ⚠️ 私聊的 tag 2 / tag 3 **不是「对端 / 自己」**，而是两个参与者的**规范顺序**
  * （小号在前，见 {@link canonicalPair}）。群聊的 tag 2 是群号、tag 3 恒 0。
  */
+// 群聊的 uinB 与周期查询的 mode 在客户端都显式编码为 0。
 const SESSION_KEY = message([
   { name: 'scene', tag: 1, type: 'uint32' },
   { name: 'uinA', tag: 2, type: 'uint64' },
-  { name: 'uinB', tag: 3, type: 'uint64' },
+  { name: 'uinB', tag: 3, type: 'uint64', force: true },
 ]);
 
 /** 上报用的会话键（`1.1` 恒为 2；私聊同样按规范顺序，群聊 `1.2` 是群号）。 */
@@ -95,13 +96,13 @@ export const LbsRoomStatus = {
 export type LbsScene = 'c2c' | 'group';
 
 /**
- * 会话键参数。私聊给 `peerUin` + `selfUin`；群聊给 `groupId`（`selfUin` 不参与）。
+ * 会话键参数。私聊给 `peerUin` + `selfUin`；群聊给 `groupId`（上报另需 selfUin）。
  */
 export interface LbsSession {
   scene: LbsScene;
   /** 私聊：对端 QQ 号。群聊：群号。 */
   peer: number;
-  /** 私聊必填（自己 QQ 号）；群聊忽略。 */
+  /** 私聊必填（自己 QQ 号）；群聊上报时也必填。 */
   selfUin?: number;
 }
 
@@ -162,6 +163,8 @@ const ROOM_OPERATION_REQ = message([
 const ROOM_OPERATION_RESP = message([{ name: 'result', tag: 1, type: RESULT }]);
 
 export interface StartLocationShareParams extends LbsSession {
+  /** 1 发起，2 加入（据事件码推测），3 退出。 */
+  operation?: 1 | 2 | 3;
   /** 经度（GCJ-02）。 */
   longitude: number;
   /** 纬度（GCJ-02）。 */
@@ -177,7 +180,7 @@ export interface LocationShareStartResult {
 }
 
 /**
- * 发起（或加入）一次位置共享。
+ * 操作位置共享房间。
  *
  * 响应只有结果码 —— 房间不是服务端分配的，后续靠同一个会话键定位。
  */
@@ -190,7 +193,7 @@ export namespace StartLocationShare {
 
   export const serialize = (p: Params): Record<string, unknown> => ({
     session: sessionKey(p),
-    op: 1,
+    op: p.operation ?? 1,
     interval: p.interval ?? 2,
     longitude: requireCoord(p.longitude, 'longitude', 180),
     latitude: requireCoord(p.latitude, 'latitude', 90),
@@ -298,7 +301,7 @@ const ROOM_MEMBER = message([
 
 const QUERY_LOCATION_REQ = message([
   { name: 'session', tag: 1, type: SESSION_KEY },
-  { name: 'mode', tag: 2, type: 'uint32' },
+  { name: 'mode', tag: 2, type: 'uint32', force: true },
 ]);
 const QUERY_LOCATION_RESP = message([
   { name: 'result', tag: 1, type: RESULT },
@@ -311,8 +314,8 @@ const QUERY_LOCATION_RESP = message([
 
 export interface QueryLocationParams extends LbsSession {
   /**
-   * 查询模式。`0` = 首次（还没上报过时成员条目坐标为 0），`1` = 轮询。
-   * 抓包里客户端在发起后会并发发多条，这里按需调用即可。
+   * 查询模式。`0` = 周期查询，`1` = 首次或事件刷新。
+   * 抓包里客户端在发起后会并发发多条，重复查询可能触发 10102。
    */
   mode?: 0 | 1;
 }
@@ -339,13 +342,17 @@ export interface LocationRoom {
   message: string;
   /** 房间成员（含自己）。 */
   members: LocationRoomMember[];
-  /** 自己的 QQ 号。 */
+  /** 创建者退出后仍保持不变。 */
+  creatorUin: number;
+  /** @deprecated 同 creatorUin，保留旧接口。 */
   selfUin: number;
   /** 共享开始时间（unix 秒）。 */
   startedAt: number;
   /** 房间状态，见 {@link LbsRoomStatus}。 */
   status: number;
-  /** 未知字段，抓包里恒为 5。 */
+  /** 建议查询间隔（秒）。 */
+  interval: number;
+  /** @deprecated 原始查询间隔。 */
   field7: number;
 }
 
@@ -384,6 +391,8 @@ export namespace QueryLocation {
           reportedAt: Number(m.reportedAt ?? 0),
         };
       }),
+      creatorUin: Number(body.selfUin ?? 0),
+      interval: Number(body.field7) || 5,
       selfUin: Number(body.selfUin ?? 0),
       startedAt: Number(body.startedAt ?? 0),
       status: Number(body.status ?? 0),
