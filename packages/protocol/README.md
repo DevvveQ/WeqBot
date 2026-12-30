@@ -19,6 +19,11 @@
 业务失败（例如活动已过期或付费封面未购买）不抛异常，`message` 保留服务端原因，
 如 `paid skin must be purchased`。`timestamp` 缺省取当前 Unix 秒，`extra` 缺省空串。
 
+`GetUserRedPackSkins.invoke(native, sessionId)` 调用
+`trpc.qpay.red_pack_skin.Skin.SsoGetUserSkin` 查询当前账号已拥有的红包封面，返回
+`{ code, currentSkinId, extra, skins }`；`skins` 复用皮肤字段，并额外带 `theme`、
+`validity`、`expiresAt`、`active`。
+
 ## QQ 频道
 
 `@weqbot/protocol/guild` 是 QQ 频道协议的入口，实现放在 [`src/guild`](src/guild)，与

@@ -20,6 +20,7 @@
 
 import { message } from '../../protobuf';
 import { invokeTrpc, type TrpcSpec } from '../invoke';
+import { toInt } from '../shared';
 import type { TrpcNative } from '../../transport';
 
 const CMD = 'trpc.qpay.red_pack_skin.Skin.SsoGetSkinInfo';
@@ -103,6 +104,37 @@ export interface RecommendedRedPackSkinsResponse {
   ttl: number;
 }
 
+/** f12：部分皮肤附带的主题信息（颜色 / 跳转 / 说明），语义尚未完全确认。 */
+export interface RedPackSkinTheme {
+  color: string;
+  url: string;
+  name: string;
+}
+
+/** 当前账号已拥有的红包封面（`SsoGetUserSkin` 的 f1 条目）。 */
+export interface UserRedPackSkinInfo extends RedPackSkinInfo {
+  /** f12：部分旧皮肤自带的主题信息，没有则为 null。 */
+  theme: RedPackSkinTheme | null;
+  /** f20：服务端下发的有效期文案，如「有效期至 2027-01-12」。 */
+  validity: string;
+  /** f22：有效期截止时间（Unix 秒，2099-12-31 表示长期）。 */
+  expiresAt: number;
+  /** f23：状态标记；样本中可用封面为 1、已失效封面为 0（语义待更多样本确认）。 */
+  active: number;
+}
+
+/** 自己拥有的红包封面列表响应。 */
+export interface UserRedPackSkinsResponse {
+  /** f2：样本恒为 0。 */
+  code: number;
+  /** f3：当前使用中的皮肤 id（样本值与列表内某只封面一致）。 */
+  currentSkinId: number;
+  /** f4：样本为空串。 */
+  extra: string;
+  /** f1：服务端返回的已拥有封面列表，顺序沿用服务端。 */
+  skins: UserRedPackSkinInfo[];
+}
+
 // ─────────────────────────── schema ───────────────────────────
 
 const REQ = message([
@@ -128,6 +160,12 @@ const IMAGE = message([
   { name: 'extra', tag: 3, type: 'string' },
 ]);
 
+const SKIN_THEME = message([
+  { name: 'color', tag: 1, type: 'string' },
+  { name: 'url', tag: 2, type: 'string' },
+  { name: 'name', tag: 3, type: 'string' },
+]);
+
 const SKIN = message([
   { name: 'id', tag: 1, type: 'uint32' },
   { name: 'state', tag: 2, type: 'uint32' },
@@ -138,8 +176,12 @@ const SKIN = message([
   { name: 'preview', tag: 9, type: 'string' },
   { name: 'popup', tag: 10, type: 'string' },
   { name: 'background', tag: 11, type: IMAGE },
+  { name: 'theme', tag: 12, type: SKIN_THEME },
   // f13 / f14 样本恒 0；f17 / f18 / f19 样本恒为空串，暂不建模。
+  { name: 'validity', tag: 20, type: 'string' },
   { name: 'label', tag: 21, type: 'string' },
+  { name: 'expiresAt', tag: 22, type: 'uint32' },
+  { name: 'active', tag: 23, type: 'uint32' },
   { name: 'extra', tag: 26, type: 'string' },
 ]);
 
@@ -149,9 +191,59 @@ const RESP = message([
   { name: 'ttl', tag: 5, type: 'uint32' },
 ]);
 
+const USER_REQ = message([{ name: 'queryType', tag: 1, type: 'uint32', force: true }]);
+
+const USER_RESP = message([
+  { name: 'skins', tag: 1, type: SKIN, repeated: true },
+  { name: 'code', tag: 2, type: 'uint32' },
+  { name: 'currentSkinId', tag: 3, type: 'uint32' },
+  { name: 'extra', tag: 4, type: 'string' },
+]);
+
 function readImage(value: unknown): RedPackSkinImage {
   const o = (value as Record<string, unknown> | undefined) ?? {};
   return { flag: Number(o.flag ?? 0), url: String(o.url ?? ''), extra: String(o.extra ?? '') };
+}
+
+function deserializeSkin(rawSkin: Record<string, unknown>): RedPackSkinInfo {
+  const rawCover = rawSkin.cover as Record<string, unknown> | undefined;
+  const rawJump = rawSkin.jump as Record<string, unknown> | undefined;
+  return {
+    id: Number(rawSkin.id ?? 0),
+    state: Number(rawSkin.state ?? 0),
+    name: String(rawSkin.name ?? ''),
+    cover: { label: String(rawCover?.label ?? ''), url: String(rawCover?.url ?? '') },
+    jump: {
+      label: String(rawJump?.label ?? ''),
+      url: String(rawJump?.url ?? ''),
+      extra: String(rawJump?.extra ?? ''),
+    },
+    image: String(rawSkin.image ?? ''),
+    preview: String(rawSkin.preview ?? ''),
+    popup: String(rawSkin.popup ?? ''),
+    background: readImage(rawSkin.background),
+    label: String(rawSkin.label ?? ''),
+    extra: String(rawSkin.extra ?? ''),
+  };
+}
+
+function deserializeUserSkin(rawSkin: Record<string, unknown>): UserRedPackSkinInfo {
+  const base = deserializeSkin(rawSkin);
+  const rawTheme = rawSkin.theme as Record<string, unknown> | undefined;
+  return {
+    ...base,
+    theme:
+      rawTheme && Object.keys(rawTheme).length > 0
+        ? {
+            color: String(rawTheme.color ?? ''),
+            url: String(rawTheme.url ?? ''),
+            name: String(rawTheme.name ?? ''),
+          }
+        : null,
+    validity: String(rawSkin.validity ?? ''),
+    expiresAt: toInt(rawSkin.expiresAt),
+    active: toInt(rawSkin.active),
+  };
 }
 
 export namespace GetRedPackSkin {
@@ -174,30 +266,10 @@ export namespace GetRedPackSkin {
 
   export const deserialize = (body: Record<string, unknown>): RedPackSkinResponse => {
     const rawSkin = body.skin as Record<string, unknown> | undefined;
-    const rawCover = rawSkin?.cover as Record<string, unknown> | undefined;
-    const rawJump = rawSkin?.jump as Record<string, unknown> | undefined;
     return {
       traceId: String(body.traceId ?? ''),
       ttl: Number(body.ttl ?? 0),
-      skin: rawSkin
-        ? {
-            id: Number(rawSkin.id ?? 0),
-            state: Number(rawSkin.state ?? 0),
-            name: String(rawSkin.name ?? ''),
-            cover: { label: String(rawCover?.label ?? ''), url: String(rawCover?.url ?? '') },
-            jump: {
-              label: String(rawJump?.label ?? ''),
-              url: String(rawJump?.url ?? ''),
-              extra: String(rawJump?.extra ?? ''),
-            },
-            image: String(rawSkin.image ?? ''),
-            preview: String(rawSkin.preview ?? ''),
-            popup: String(rawSkin.popup ?? ''),
-            background: readImage(rawSkin.background),
-            label: String(rawSkin.label ?? ''),
-            extra: String(rawSkin.extra ?? ''),
-          }
-        : null,
+      skin: rawSkin ? deserializeSkin(rawSkin) : null,
     };
   };
 
@@ -237,9 +309,7 @@ export namespace GetRecommendedRedPackSkins {
 
   export const deserialize = (body: Record<string, unknown>): RecommendedRedPackSkinsResponse => ({
     traceId: String(body.traceId ?? ''),
-    skins: ((body.skins as Record<string, unknown>[] | undefined) ?? []).map(
-      (skin) => GetRedPackSkin.deserialize({ skin }).skin!,
-    ),
+    skins: ((body.skins as Record<string, unknown>[] | undefined) ?? []).map(deserializeSkin),
     ttl: Number(body.ttl ?? 0),
   });
 
@@ -249,4 +319,44 @@ export namespace GetRecommendedRedPackSkins {
     params: Params = {},
   ): Promise<RecommendedRedPackSkinsResponse> =>
     invokeTrpc(nt, sessionId, GetRecommendedRedPackSkins, params);
+}
+
+/**
+ * 查询当前账号已拥有的红包封面（`trpc.qpay.red_pack_skin.Skin.SsoGetUserSkin`）。
+ *
+ * 2026-12-31 真机抓包：请求只有 f1=3（含义未确认，缺省即 3）；响应的 f1 是
+ * repeated 皮肤条目，f2=0，f3 为当前使用中的皮肤 id，f4 为空串。响应里的皮肤
+ * 结构沿用 `SsoGetSkinInfo` 的 f4，并额外带 f12 主题信息、f20 有效期文案、
+ * f22 有效期截止秒、f23 状态标记。
+ */
+export namespace GetUserRedPackSkins {
+  export const cmd = CMD;
+  export const reqSchema = USER_REQ;
+  export const respSchema = USER_RESP;
+
+  export interface Params {
+    /** 请求 f1；真机抓包固定为 3，含义尚未确认。 */
+    queryType?: number;
+  }
+
+  export const serialize = (params: Params = {}): Record<string, unknown> => {
+    const queryType = params.queryType ?? 3;
+    if (!Number.isInteger(queryType) || queryType < 0 || queryType > 0xffffffff) {
+      throw new Error(`queryType 必须是非负 uint32，收到 ${String(queryType)}`);
+    }
+    return { queryType };
+  };
+
+  export const deserialize = (body: Record<string, unknown>): UserRedPackSkinsResponse => ({
+    code: toInt(body.code),
+    currentSkinId: toInt(body.currentSkinId),
+    extra: typeof body.extra === 'string' ? body.extra : '',
+    skins: ((body.skins as Record<string, unknown>[] | undefined) ?? []).map(deserializeUserSkin),
+  });
+
+  export const invoke = (
+    nt: TrpcNative,
+    sessionId: number,
+    params: Params = {},
+  ): Promise<UserRedPackSkinsResponse> => invokeTrpc(nt, sessionId, GetUserRedPackSkins, params);
 }

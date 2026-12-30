@@ -237,9 +237,10 @@ export const MEASURED_COMMANDS: Readonly<Record<string, ReadonlyArray<keyof Sign
   'trpc.msg.msg_svc.MsgService.SsoReadedReport': ['linux', 'win32', 'darwin'],
   'trpc.msg.register_proxy.RegisterProxy.SsoGetC2cMsg': ['linux', 'win32', 'darwin'],
   'trpc.msg.register_proxy.RegisterProxy.SsoGetGroupMsg': ['linux', 'win32', 'darwin'],
-  // 2026-12-31 Windows 真机以默认不签名发包实测通过（添加有效红包封面）。
+  // 2026-12-31 Windows 真机以默认不签名发包实测通过（添加有效红包封面 / 查询已有封面）。
   'trpc.qpay.red_pack_skin.Skin.SsoAddSkin': ['win32'],
   'trpc.qpay.red_pack_skin.Skin.SsoGetSkinInfo': ['linux', 'win32', 'darwin'],
+  'trpc.qpay.red_pack_skin.Skin.SsoGetUserSkin': ['win32'],
   'trpc.qq_lbs.qq_lbs_ark.LocationArk.SsoSendMessage': ['linux', 'win32', 'darwin'],
   'trpc.qq_new_tech.status_svc.StatusService.SetStatus': ['linux', 'win32', 'darwin'],
   'trpc.qq_sports.user_server.CommInfo.SsoUserStep': ['linux', 'win32', 'darwin'],

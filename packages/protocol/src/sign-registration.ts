@@ -139,6 +139,7 @@ export const SIGN_REGISTRATIONS = {
   'trpc.qq_new_tech.status_svc.StatusService.SetStatus': true,
   'trpc.qpay.red_pack_skin.Skin.SsoAddSkin': true,
   'trpc.qpay.red_pack_skin.Skin.SsoGetSkinInfo': true,
+  'trpc.qpay.red_pack_skin.Skin.SsoGetUserSkin': true,
   'QunAlbum.trpc.qzone.webapp_qun_media.QunMedia.GetMediaList': true,
   'QunAlbum.trpc.qzone.webapp_qun_media.QunMedia.DeleteMedias': true,
   'QunAlbum.trpc.qzone.webapp_qun_operation.FeedsWriter.DoQunLike': true,

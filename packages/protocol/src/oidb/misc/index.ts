@@ -22,6 +22,7 @@ export type { AddRedPackSkinParams, AddRedPackSkinResult } from './add-red-pack-
 export {
   GetRedPackSkin,
   GetRecommendedRedPackSkins,
+  GetUserRedPackSkins,
   RED_PACK_SKIN_TRACE_ID,
 } from './get-red-pack-skin';
 export type {
@@ -31,6 +32,9 @@ export type {
   RedPackSkinImage,
   RedPackSkinResponse,
   RecommendedRedPackSkinsResponse,
+  RedPackSkinTheme,
+  UserRedPackSkinInfo,
+  UserRedPackSkinsResponse,
 } from './get-red-pack-skin';
 export { SendTuwenArk } from './send-tuwen-ark';
 export type { SendTuwenArkParams, SendTuwenArkResult } from './send-tuwen-ark';
