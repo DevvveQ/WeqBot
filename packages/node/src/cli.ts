@@ -81,6 +81,7 @@ const USAGE = `weqbot — 独立 QQ bot（mode2 自建上线）
   weqbot --account <uin>            启动 bot（并同时提供 WebUI 控制台）
   weqbot --account <uin> --no-webui 只启动 bot，不开控制台
   weqbot --account <uin> --check    只做 native 自检，不连网
+  weqbot --self-check <wrapper>     固定宿主受保护自检（checkSigner repeat=1，不连账号）
   weqbot --print-capabilities       打印原生组件能力
   weqbot --print-capabilities --qq-pid <pid> --account <uin>
                                     额外打印从 QQ 内存读到的 secToken 来源与 TTL
@@ -100,6 +101,7 @@ const USAGE = `weqbot — 独立 QQ bot（mode2 自建上线）
   --qq-pid <pid>       只与 --print-capabilities 连用：诊断 QQ 进程的会话物料
                        （需要 root / CAP_SYS_PTRACE）
   --check              自检模式
+  --self-check <path>  检查指定 wrapper 的签名器（固定宿主单次自检，无账号）
   --sidecar            desktop 拉起的托管模式（NDJSON over stdio，见 @weqbot/control）
   --serve              常驻 daemon 模式（NDJSON over socket；宿主退出不影响 OneBot）
   --socket <path>      --serve 监听的路径（默认 $XDG_RUNTIME_DIR/weqbot/weqbot-<uin>.sock）
@@ -148,6 +150,7 @@ async function main(argv: string[]): Promise<number> {
       'webui-host': { type: 'string' },
       'no-webui': { type: 'boolean', default: false },
       check: { type: 'boolean', default: false },
+      'self-check': { type: 'string' },
       sidecar: { type: 'boolean', default: false },
       serve: { type: 'boolean', default: false },
       socket: { type: 'string' },
@@ -196,6 +199,23 @@ async function main(argv: string[]): Promise<number> {
     profile: loaded.profile,
     ...(loaded.buildInfo ? { validitySecs: loaded.buildInfo.validitySecs } : {}),
   });
+
+  if (values['self-check']) {
+    if (typeof loaded.binding.checkSigner !== 'function') {
+      process.stderr.write('该原生组件没有 checkSigner，无法执行固定自检\n');
+      return 1;
+    }
+    try {
+      const report = loaded.binding.checkSigner(values['self-check'], 1);
+      process.stdout.write(`${JSON.stringify(report)}\n`);
+      return 0;
+    } catch (error) {
+      process.stderr.write(
+        `固定自检失败：${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      return 1;
+    }
+  }
 
   if (values['print-capabilities']) {
     process.stdout.write(`${capabilities.list().join('\n')}\n`);

@@ -384,15 +384,16 @@ function runElevatedScan(request: ScanRequest & { password: string }): Promise<S
     );
   }
 
-  const entry = process.argv[1];
-  if (!entry) {
+  const fixedHost = process.env.WEQBOT_FIXED_HOST === '1';
+  const entry = fixedHost ? undefined : process.argv[1];
+  if (!fixedHost && !entry) {
     throw new AttachError('ELEVATION_FAILED', '找不到 weqbot 入口文件，无法起提权子进程');
   }
   const ntHelperPath = resolveNativePath();
 
   // 嵌入 Electron（WeQ）时 `process.execPath` 是 electron 本体，必须显式告诉它
-  // “当 node 跑”，否则 sudo 起来的是一个 GUI 进程。独立 CLI 形态下用 node 本身。
-  const underElectron = Boolean(process.versions.electron);
+  // “当 node 跑”，否则 sudo 起来的是一个 GUI 进程。固定宿主直接执行自身并校验签名。
+  const underElectron = Boolean(process.versions.electron) && !fixedHost;
   const runtime = underElectron
     ? ['/usr/bin/env', 'ELECTRON_RUN_AS_NODE=1', process.execPath]
     : [process.execPath];
@@ -402,9 +403,9 @@ function runElevatedScan(request: ScanRequest & { password: string }): Promise<S
     '-p',
     '',
     ...runtime,
-    // dev 下 `--import tsx` 在这里，打包后为空数组：两条形态用同一份入口。
-    ...process.execArgv,
-    entry,
+    // dev 下 `--import tsx` 在这里，打包后为空数组；固定宿主不接受外部入口参数。
+    ...(fixedHost ? [] : process.execArgv),
+    ...(entry ? [entry] : []),
     ATTACH_WORKER_FLAG,
     ntHelperPath,
     String(request.pid),

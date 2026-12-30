@@ -88,6 +88,15 @@ export interface SignListScanResult {
   elapsedMs: number;
 }
 
+/** E 的宿主角色能力 ABI v1。 */
+export interface HostCapabilities {
+  apiVersion: number;
+  role: 'none' | 'desktop' | 'web' | 'bot' | 'compat' | 'worker';
+  authenticated: boolean;
+  hostAuthorization: 'local' | 'lease' | 'verified' | 'denied';
+  capabilities: string[];
+}
+
 /**
  * 签名器位置信息：QQ 的 `wrapper.node` 与静态扫描出的 RVA。
  *
