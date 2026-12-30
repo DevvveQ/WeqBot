@@ -1,0 +1,61 @@
+name: Native release watch
+
+# 只读检查 DevvveQ/nt_helper_release 最新正式 tag，校验并生成可审阅的精确 pin 候选与差异。
+# 不修改 native/pinned.json、不持有签名/发布密钥、不写远端。
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-release-watch
+  cancel-in-progress: false
+
+jobs:
+  check-native:
+    name: Check latest stable native release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+
+      - name: Check release, verify assets and render candidate pin
+        run: node scripts/check-native-release.mjs --repo DevvveQ/nt_helper_release --out .native-candidates
+
+      - name: Upload reviewable candidate files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-pin-candidate
+          path: .native-candidates
+          if-no-files-found: ignore
+
+      - name: Publish job summary
+        if: always()
+        run: |
+          if [ -f .native-candidates/report.json ]; then
+            node -e '
+              const fs = require("node:fs");
+              const report = JSON.parse(fs.readFileSync(".native-candidates/report.json", "utf8"));
+              const lines = [
+                `status=${report.status}`,
+                `pin=${report.pin?.tag ?? "-"}`,
+                `latestStable=${report.latestStable?.tag ?? "-"}`,
+                `errorCode=${report.errorCode ?? "-"}`,
+                ...(report.warnings ?? []).map((w) => `warning: ${w}`),
+                ...(report.blockers ?? []).map((b) => `blocked: ${b}`),
+                ...(report.candidate ? [`candidate=${report.candidate.tag} ready=${report.candidate.ready}`] : []),
+              ];
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Native release watch\n\n\`\`\`\n${lines.join("\n")}\n\`\`\`\n`);
+            '
+          fi
