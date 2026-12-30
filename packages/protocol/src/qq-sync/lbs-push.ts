@@ -3,7 +3,8 @@ import { decode, message } from '../protobuf';
 export interface LocationShareEvent {
   scene: 'group' | 'c2c';
   peer: number;
-  operation: 1 | 2 | 3;
+  /** 1=发起 2=加入 3=成员退出 4=房间正常关闭（群 732/16 `uint32_msg_type`） */
+  operation: 1 | 2 | 3 | 4;
   operatorUin: number;
   timestampMs: number;
   memberCount?: number;
@@ -54,11 +55,14 @@ export function decodeLocationShareEvent(
       data = decode(PRIVATE, content);
       peer = Number((data.target as { peer?: bigint })?.peer);
     } else return;
-    const operatorUin = Number(data.operatorUin);
+    const operatorUin = Number(data.operatorUin ?? 0);
     const timestampMs = Number(data.timestampMs);
     const operation = data.operation;
-    if (operation !== 1 && operation !== 2 && operation !== 3) return;
-    if (![peer, operatorUin, timestampMs].every((n) => Number.isSafeInteger(n) && n > 0)) return;
+    if (operation !== 1 && operation !== 2 && operation !== 3 && operation !== 4) return;
+    const validOperator =
+      Number.isSafeInteger(operatorUin) && (operation === 4 ? operatorUin >= 0 : operatorUin > 0);
+    if (!validOperator || ![peer, timestampMs].every((n) => Number.isSafeInteger(n) && n > 0))
+      return;
     return {
       scene: type === 732 ? 'group' : 'c2c',
       peer,
