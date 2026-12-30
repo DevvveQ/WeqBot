@@ -103,9 +103,15 @@ export interface LongMsgSettingsInput {
  * 「收到的消息元素直接塞进来再转发」是可行的。
  */
 export interface ForwardNode {
-  /** 该条消息的发送者 QQ 号；缺省用自己 uin。 */
+  /**
+   * 该条消息的发送者 QQ 号；缺省或为 `0` 时按匿名节点省略 `fromUin` / `fromUid`
+   * （不再静默回退 `selfUin`），服务端会以官方占位身份与默认头像下发。
+   */
   userUin?: number;
-  /** 收端显示的发送者昵称；缺省用 QQ 号。群聊节点写进 `grp.memberName`。 */
+  /**
+   * 收端显示的发送者昵称；留空时省略（不再回退成 QQ 号），服务端对匿名或非好友节点补写「QQ用户」。
+   * 群聊节点对齐官方 QQNT 写进 `grp.memberCard`（`memberCardType=2`），私聊写进 `forward.friendName`。
+   */
   nickname?: string;
   /** 该条消息的内容（至少一个元素；节点只有 innerForward 时允许为空数组）。 */
   elements: SendElement[];
@@ -144,7 +150,7 @@ export interface SendForwardParams {
   groupTemp?: SendGroupTempTarget;
   /** 群临时会话对方 QQ 号（可选；仅在节点内含待上传本地文件时写入 0xE37_1700）。 */
   peerUin?: number;
-  /** 自己账号的 QQ 号（highway 帧头 + 节点缺省 fromUin）。 */
+  /** 自己账号的 QQ 号（highway 帧头）。 */
   selfUin: string | number;
   /** 自己账号的 uid（发送请求的 uid 槽位 + 私聊节点 toUid）。 */
   selfUid: string;
@@ -236,7 +242,7 @@ function deriveInnerSource(nodes: readonly ForwardNode[], isGroup: boolean): str
   const nicks: string[] = [];
   const seen = new Set<string>();
   for (const node of nodes) {
-    const name = (node.nickname ?? '').trim() || String(node.userUin ?? '');
+    const name = (node.nickname ?? '').trim();
     if (name && !seen.has(name)) {
       seen.add(name);
       nicks.push(name);
@@ -252,7 +258,7 @@ function deriveInnerSource(nodes: readonly ForwardNode[], isGroup: boolean): str
 
 function previewLinesFromNodes(nodes: readonly ForwardNode[]): { text: string }[] {
   return nodes.slice(0, 4).map((node) => {
-    const name = (node.nickname ?? '').trim() || String(node.userUin ?? 'QQ用户');
+    const name = (node.nickname ?? '').trim() || 'QQ用户';
     const preview = previewFromElements(node.elements);
     return { text: preview ? `${name}: ${preview}` : name };
   });
@@ -526,20 +532,26 @@ async function buildNodeElems(
 /**
  * 一个节点 → `PushMsgBody`。
  *
- * 头部形态对齐 NapCat `PacketMsgBuilder.buildFakeMsg` / SnowLuma
- * `buildForwardPushBody`：群聊节点带 `grp{groupUin,memberName}`，私聊节点带
- * `forward{friendName}` + `toUid`。这样收端按常规 msg-push 解码就能拿到
- * 「谁、在哪个群、什么时候说的」。
+ * 头部形态对齐 2026-12-30 macOS QQNT `7.0.6-55723` 实测抓包与受控对照：
+ *   - 群聊节点写 `grp{ groupUin, memberCard(UTF-8), memberCardType: 2 }`
+ *     （省略 `fromUin` 时服务端会丢弃 `grp.memberName` 并改写为「QQ用户」，仅保留 `memberCard`）；
+ *   - 私聊节点写 `forward{ friendName }` + `toUid`；
+ *   - `node.userUin` 缺省或为 `0` 时省略 `fromUin`/`fromUid`（由服务端按官方占位发送者下发，
+ *     不再静默回退 `ctx.selfUin`）；
+ *   - `node.nickname` 留空时不回退为 QQ 号，省略昵称由服务端按规则补齐。
  */
 export async function buildForwardNodeBody(
   node: ForwardNode,
   ctx: ForwardEncodeContext,
 ): Promise<Record<string, unknown>> {
-  const fromUin = node.userUin && node.userUin > 0 ? node.userUin : ctx.selfUin;
-  if (!Number.isSafeInteger(fromUin) || fromUin <= 0) {
-    throw new Error(`合并转发节点 userUin 非法：${String(node.userUin ?? ctx.selfUin)}`);
+  let fromUin: number | undefined;
+  if (node.userUin !== undefined && node.userUin !== 0) {
+    if (!Number.isSafeInteger(node.userUin) || node.userUin < 0 || node.userUin > 0xffff_ffff) {
+      throw new Error(`合并转发节点 userUin 非法：${String(node.userUin)}`);
+    }
+    fromUin = node.userUin;
   }
-  const nickname = (node.nickname ?? '').trim() || String(fromUin);
+  const nickname = (node.nickname ?? '').trim();
   const { elems, msgContent } = await buildNodeElems(node, ctx);
   const now = Math.floor(Date.now() / 1000);
   const isGroup = ctx.scene === 'group';
@@ -547,13 +559,21 @@ export async function buildForwardNodeBody(
   const clientSeq = node.clientSeq && node.clientSeq > 0 ? node.clientSeq : undefined;
   const sequence = isGroup ? msgSeq : (clientSeq ?? msgSeq);
 
+  const grp: Record<string, unknown> = { groupUin: ctx.groupId ?? 0 };
+  if (nickname) {
+    grp.memberCard = new TextEncoder().encode(nickname);
+    grp.memberCardType = 2;
+  }
+
   return {
     responseHead: {
-      fromUin,
-      fromUid: '',
+      ...(fromUin !== undefined ? { fromUin, fromUid: '' } : {}),
       ...(isGroup
-        ? { grp: { groupUin: ctx.groupId ?? 0, memberName: nickname } }
-        : { forward: { friendName: nickname }, toUid: ctx.selfUid }),
+        ? { grp }
+        : {
+            ...(nickname ? { forward: { friendName: nickname } } : {}),
+            toUid: ctx.selfUid,
+          }),
     },
     contentHead: {
       // 群聊节点 82、私聊节点 9/subType 4（NapCat / SnowLuma 同款）。

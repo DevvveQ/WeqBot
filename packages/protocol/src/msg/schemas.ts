@@ -51,6 +51,25 @@ export const RESPONSE_HEAD: ProtoMessage = message([
 
 // ---------- ContentHead ----------
 
+/**
+ * 合并转发子消息的头像与脱敏元数据（`ContentHead` tag 15）。
+ *
+ * 2026-12-30 macOS QQNT `7.0.6-55723` `SsoSendLongMsg` + `SsoRecvLongMsg` 实包核实：
+ *   - tag 1 / tag 2：`uint32`（实测 0）；
+ *   - tag 3：`avatarType`（0 = 本地新发未水合，1 = 非好友 / 占位 / 官方机器人，2 = 好友 / 本人）；
+ *   - tag 4：`encryptedUin`（44 字符 base64，或官方占位 `PScGc+...`）；
+ *   - tag 5：`avatarUrl`（`http://qh.qlogo.cn/g?b=oidb&ek=...&s=0|40`）；
+ *   - tag 6：`field6`（字符串，重转节点回显空串 `""`，服务端首次下发省略）。
+ */
+export const FORWARD_HEAD: ProtoMessage = message([
+  f('field1', 1, 'uint32'),
+  f('field2', 2, 'uint32'),
+  f('avatarType', 3, 'uint32'),
+  f('encryptedUin', 4, 'string'),
+  f('avatarUrl', 5, 'string'),
+  f('field6', 6, 'string'),
+]);
+
 export const CONTENT_HEAD: ProtoMessage = message([
   f('msgType', 1, 'uint32'),
   f('subType', 2, 'uint32'),
@@ -61,6 +80,7 @@ export const CONTENT_HEAD: ProtoMessage = message([
   f('field7', 7, 'uint64'),
   f('ntMsgSeq', 11, 'uint32'),
   f('newId', 12, 'uint64'),
+  f('forward', 15, FORWARD_HEAD),
 ]);
 
 // ---------- RichText 附属 ----------

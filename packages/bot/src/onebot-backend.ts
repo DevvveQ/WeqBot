@@ -887,7 +887,12 @@ export function createProtocolBackend(options: ProtocolBackendOptions): OneBotBa
   async function toProtocolForwardNode(node: ForwardNode): Promise<ProtocolForwardNode> {
     const nested = node.children !== undefined && node.children.length > 0;
     return {
-      ...(node.userId !== undefined ? { userUin: node.userId } : {}),
+      // OneBot 未传 user_id 时保持既有「回落机器人自身」语义；显式传 0 走匿名节点。
+      ...(node.userId !== undefined
+        ? { userUin: node.userId }
+        : Number.isSafeInteger(selfId) && selfId > 0
+          ? { userUin: selfId }
+          : {}),
       ...(node.nickname ? { nickname: node.nickname } : {}),
       ...(node.time !== undefined ? { time: node.time } : {}),
       elements: nested

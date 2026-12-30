@@ -1097,6 +1097,12 @@ export interface DecodedMessage {
      * OneBot 的 `sender.card` 用它；日志只消费 `name`。
      */
     card?: string;
+    /** 合并转发子消息的头像与脱敏元数据（来自 `contentHead.forward` tag 15）。 */
+    avatar?: {
+      avatarType?: number;
+      encryptedUin?: string;
+      avatarUrl?: string;
+    };
   };
   session: {
     uin: number;
@@ -1138,6 +1144,14 @@ export interface RawMessageBody {
     sequence?: number;
     ntMsgSeq?: number;
     timestamp?: number;
+    forward?: {
+      field1?: number;
+      field2?: number;
+      avatarType?: number;
+      encryptedUin?: string;
+      avatarUrl?: string;
+      field6?: string;
+    };
   };
   body?: {
     richText?: { elems?: Record<string, unknown>[]; notOnlineFile?: Record<string, unknown> };
@@ -1186,6 +1200,25 @@ function decodeCardQuietly(
   }
 }
 
+/** 从 `contentHead.forward`（tag 15）提取合并转发子消息头像与脱敏元数据。 */
+function forwardSenderAvatar(
+  forward: NonNullable<RawMessageBody['contentHead']>['forward'],
+): DecodedMessage['sender']['avatar'] {
+  if (!forward) return undefined;
+  const encryptedUin = forward.encryptedUin?.trim();
+  const avatarUrl = forward.avatarUrl?.trim();
+  const avatarType =
+    typeof forward.avatarType === 'number' && forward.avatarType > 0
+      ? forward.avatarType
+      : undefined;
+  if (!encryptedUin && !avatarUrl && avatarType === undefined) return undefined;
+  return {
+    ...(avatarType !== undefined ? { avatarType } : {}),
+    ...(encryptedUin ? { encryptedUin } : {}),
+    ...(avatarUrl ? { avatarUrl } : {}),
+  };
+}
+
 /** 把原始消息字节解码成简化 Message。 */
 export function decodeMessage(bytes: Uint8Array): DecodedMessage {
   return decodeMessageBody(decode(PUSH_MSG_BODY, bytes) as RawMessageBody);
@@ -1227,6 +1260,7 @@ export function decodeMessageBody(raw: RawMessageBody): DecodedMessage {
   }
 
   const tempGroupUin = sender.forward?.tempGroupUin;
+  const avatar = forwardSenderAvatar(head.forward);
   const liveCompleteness = assessLiveMessageCompleteness(raw, elements);
 
   return {
@@ -1244,6 +1278,7 @@ export function decodeMessageBody(raw: RawMessageBody): DecodedMessage {
       uin: sender.fromUin ?? 0,
       uid: sender.fromUid ?? '',
       ...senderDisplayName(grp, sender.forward?.friendName),
+      ...(avatar ? { avatar } : {}),
     },
     session: {
       uin: grp.groupUin ?? sender.toUin ?? 0,
