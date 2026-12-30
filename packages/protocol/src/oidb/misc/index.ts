@@ -17,6 +17,8 @@ export type { ClientKeyInfo } from './fetch-client-key';
 export { FetchDownloadRkeys } from './fetch-download-rkeys';
 export type { DownloadRkey } from './fetch-download-rkeys';
 export { FetchPskeyOidb } from './fetch-pskey';
+export { AddRedPackSkin } from './add-red-pack-skin';
+export type { AddRedPackSkinParams, AddRedPackSkinResult } from './add-red-pack-skin';
 export {
   GetRedPackSkin,
   GetRecommendedRedPackSkins,

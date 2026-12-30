@@ -137,6 +137,7 @@ export const SIGN_REGISTRATIONS = {
   'trpc.msg.register_proxy.RegisterProxy.SsoGetGroupMsg': true,
   'trpc.msg.register_proxy.RegisterProxy.SsoGetC2cMsg': true,
   'trpc.qq_new_tech.status_svc.StatusService.SetStatus': true,
+  'trpc.qpay.red_pack_skin.Skin.SsoAddSkin': true,
   'trpc.qpay.red_pack_skin.Skin.SsoGetSkinInfo': true,
   'QunAlbum.trpc.qzone.webapp_qun_media.QunMedia.GetMediaList': true,
   'QunAlbum.trpc.qzone.webapp_qun_media.QunMedia.DeleteMedias': true,

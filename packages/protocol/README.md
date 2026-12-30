@@ -12,6 +12,13 @@
 “推荐”为本地命名，服务端的筛选及排序规则尚未确认。
 单个封面详情继续使用 `GetRedPackSkin.invoke(native, sessionId, { skinId })`。
 
+## 添加红包封面
+
+`@weqbot/protocol` 导出 `AddRedPackSkin.invoke(native, sessionId, { skinId, timestamp?, extra? })`，
+调用 `trpc.qpay.red_pack_skin.Skin.SsoAddSkin`，返回 `{ ok, code, message }`。
+业务失败（例如活动已过期或付费封面未购买）不抛异常，`message` 保留服务端原因，
+如 `paid skin must be purchased`。`timestamp` 缺省取当前 Unix 秒，`extra` 缺省空串。
+
 ## QQ 频道
 
 `@weqbot/protocol/guild` 是 QQ 频道协议的入口，实现放在 [`src/guild`](src/guild)，与
