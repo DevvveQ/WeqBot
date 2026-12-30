@@ -23,7 +23,7 @@
     "check": "biome check .",
     "check:pure-ts": "node scripts/check-pure-ts.mjs",
     "test": "node --import tsx --test \"packages/*/test/*.test.ts\"",
-    "test:scripts": "node --test scripts/release-chain.test.mjs scripts/package-release.test.mjs scripts/publish-release.test.mjs scripts/check-native-release.test.mjs",
+    "test:scripts": "node --test scripts/release-chain.test.mjs scripts/package-release.test.mjs scripts/publish-release.test.mjs scripts/check-native-release.test.mjs scripts/verify-release-manifest.test.mjs",
     "verify": "pnpm run check:pure-ts && pnpm run typecheck && pnpm run docs:actions:check && pnpm run anonymize:uin:check && pnpm run test && pnpm run test:scripts",
     "package:release": "node scripts/build-release.mjs",
     "version:set": "node scripts/set-version.mjs",

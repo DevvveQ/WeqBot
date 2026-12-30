@@ -414,12 +414,11 @@ async function httpGetWithRetry(url, { label = url, redirects = 8 } = {}) {
   );
 }
 
-/** 把响应体整段读成字符串（manifest / latest.json 都很小）。 */
+/** 把响应体整段读成原始字节（manifest / latest.json 都很小，签名需对原始字节校验）。 */
 async function readBody(res) {
-  let text = '';
-  res.setEncoding('utf8');
-  for await (const chunk of res) text += chunk;
-  return text;
+  const chunks = [];
+  for await (const chunk of res) chunks.push(chunk);
+  return Buffer.concat(chunks);
 }
 
 async function download(url, dest, { label, size } = {}) {
@@ -542,7 +541,7 @@ async function fetchLatestTag() {
       res.resume();
       return undefined;
     }
-    const manifest = JSON.parse(await readBody(res));
+    const manifest = JSON.parse((await readBody(res)).toString('utf8'));
     return typeof manifest?.tag === 'string' ? manifest.tag : undefined;
   } catch {
     return undefined;

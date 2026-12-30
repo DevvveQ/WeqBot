@@ -32,7 +32,8 @@ export function verifyManifestSig(rawBytes, sigText, expectedPubHex = hostKeys.m
       },
       format: 'jwk',
     });
-    const payload = Buffer.concat([Buffer.from('NBP-MANIFEST-SIG-V1:', 'utf8'), rawBytes]);
+    const raw = Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes);
+    const payload = Buffer.concat([Buffer.from('NBP-MANIFEST-SIG-V1:', 'utf8'), raw]);
     return cryptoVerify(
       'sha256',
       payload,
