@@ -103,6 +103,7 @@ export const MEASURED_COMMANDS: Readonly<Record<string, ReadonlyArray<keyof Sign
   'OidbSvcTrpcTcp.0x9083_1': ['linux', 'win32', 'darwin'],
   'OidbSvcTrpcTcp.0x9084_1': ['linux'],
   'OidbSvcTrpcTcp.0xed3_1': ['linux', 'win32', 'darwin'],
+  'OidbSvcTrpcTcp.0xf51_1': ['darwin'],
   'OidbSvcTrpcTcp.0xeb7_1': ['linux', 'win32', 'darwin'],
 
   // 2026-11-14 Windows（QQ 9.9.35）/ macOS 双端 probe-sign 真机观测，全部不签名。

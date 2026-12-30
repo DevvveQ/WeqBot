@@ -86,6 +86,7 @@ export const SIGN_REGISTRATIONS = {
   'OidbSvcTrpcTcp.0xeac_2': true,
   'OidbSvcTrpcTcp.0xeb7_1': true,
   'OidbSvcTrpcTcp.0xed3_1': true,
+  'OidbSvcTrpcTcp.0xf51_1': true,
   'OidbSvcTrpcTcp.0x1096_1': true,
   'OidbSvcTrpcTcp.0x1097_1': true,
   'OidbSvcTrpcTcp.0x1124_1': true,

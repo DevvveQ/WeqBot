@@ -1,6 +1,13 @@
 /** 会话内轻互动：戳一戳 / 贴表情 / 表情回应人列表。 */
 export { SendPoke } from './send-poke';
 export type { SendPokeParams } from './send-poke';
+export {
+  RecallPoke,
+  POKE_RECALL_EXPIRED_CODE,
+  DEFAULT_POKE_BUSI_ID,
+  isPokeRecallExpiredError,
+} from './recall-poke';
+export type { RecallPokeParams } from './recall-poke';
 export { SetReaction } from './set-reaction';
 export type { SetReactionParams } from './set-reaction';
 export { GetEmojiLikes } from './get-emoji-likes';
