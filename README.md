@@ -45,4 +45,5 @@ pnpm dev
 - 签名：独立受控步骤执行 `node scripts/sign-handoff.mjs ...` 或本地阶段 `node scripts/sign-host.mjs <host-dir> bot`（私钥不进入普通构建、测试或分发）
 - 自动受控签名/发布默认关闭；`vars.WEQBOT_CONTROLLED_SIGNING=true` 时还须设置受保护、经审核且已合入的不可变 `vars.WEQBOT_TRUSTED_TOOLS_COMMIT` 与受保护环境 `weqbot-release-signing` 的 `WEQBOT_RELEASE_SIGNING_KEY`；签名与发布只执行该工具提交的脚本，候选源码提交通过 `identity` job 固定，签名前/发布前用 `verify-release-tag.mjs` 复核 tag 未漂移
 - 本地测试夹具：`node scripts/verify-host-fixture.mjs --native <test-host-proofs 构建产物>`；完整离线发布链 `node scripts/verify-release-chain.mjs --native <...>`
+- 版本巡检：`pnpm native:watch`（或手动触发 `Native release watch` 工作流）只读查询最新正式 tag，校验清单签名、五端资产摘要/大小/密封/ABI 与到期提示，把精确候选 pin 与 diff 写到 `.native-candidates/`；不自动覆盖 `native/pinned.json`，缺 E 新角色或 B 扫描接口时标记阻塞待配套正式 native，同 tag 漂移、降级、预发布与重复候选均有保护
 - 无真实账号的受保护自检：`weq-bot --self-check <wrapper.node>`（内部 `checkSigner(..., 1)`）
