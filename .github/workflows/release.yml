@@ -196,20 +196,22 @@ jobs:
           COMMIT: ${{ needs.identity.outputs.source_commit }}
           FILE: ${{ steps.bundle.outputs.name }}
           SHA: ${{ steps.bundle.outputs.sha256 }}
+          REPO: ${{ github.repository }}
         run: |
           {
             echo "## WeqBot ${TAG} 候选交接包"
+            echo "- 目标仓库：\`${REPO}\`"
             echo "- 源码提交：\`${COMMIT}\`"
             echo "- 交接包：\`${FILE}\`"
             echo "- SHA-256：\`${SHA}\`"
             echo ""
             echo "未签候选不能作为正式包发布。把上述 artifact 下载到受控签名环境（已有 WeQ 发布密钥的受控任务，不假定 WeqBot 仓配置 WeQ 私钥），用受审可信工具提交中的脚本按摘要签名："
             echo '```bash'
-            echo "node scripts/verify-release-tag.mjs --repo <owner/repo> --tag ${TAG} --source-commit ${COMMIT}"
-            echo "node scripts/sign-handoff.mjs --handoff ${FILE} --expected-sha256 ${SHA} --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT} --out signed/"
+            echo "node scripts/verify-release-tag.mjs --repo ${REPO} --tag ${TAG} --source-commit ${COMMIT}"
+            echo "GH_REPO=${REPO} node scripts/sign-handoff.mjs --handoff ${FILE} --expected-sha256 ${SHA} --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT} --out signed/"
             echo "node scripts/package-release.mjs --signed-dir signed --out dist/release --version ${VERSION} --tag ${TAG} --source-commit ${COMMIT}"
             echo "node scripts/verify-release-set.mjs --dir dist/release --target <target> --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT}"
-            echo "node scripts/publish-release.mjs --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT} --assets-dir dist/release --notes-file notes.md"
+            echo "GH_REPO=${REPO} node scripts/publish-release.mjs --repo ${REPO} --tag ${TAG} --version ${VERSION} --source-commit ${COMMIT} --assets-dir dist/release --notes-file notes.md"
             echo '```'
             echo "如需在 Actions 内自动完成，须先配置受保护环境 \`weqbot-release-signing\` 的 \`WEQBOT_RELEASE_SIGNING_KEY\`、变量 \`WEQBOT_CONTROLLED_SIGNING=true\` 和不可变受审工具提交变量 \`WEQBOT_TRUSTED_TOOLS_COMMIT\`；任意一项未配置时只产出交接包，不发布未签候选。"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -445,6 +447,8 @@ jobs:
       - name: Publish verified assets
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.handoff.outputs.tag }}
           VERSION: ${{ needs.handoff.outputs.version }}
           COMMIT: ${{ needs.handoff.outputs.source_commit }}
@@ -452,6 +456,7 @@ jobs:
         run: |
           set -euo pipefail
           node .tools/scripts/publish-release.mjs \
+            --repo "$REPO" \
             --tag "$TAG" \
             --version "$VERSION" \
             --source-commit "$COMMIT" \

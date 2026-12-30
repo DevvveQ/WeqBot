@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   expectedReleaseArchiveNames,
@@ -18,6 +30,7 @@ import { verifyReleaseTag } from './verify-release-tag.mjs';
 const VERSION = '1.2.3';
 const TAG = `v${VERSION}`;
 const SOURCE = 'b'.repeat(40);
+const REPO = 'owner/repo';
 
 function releaseMetadata({ target, variant, version = VERSION, tag = TAG, sourceCommit = SOURCE }) {
   const spec = targetSpec(target);
@@ -83,11 +96,19 @@ function assetArgs(args) {
   );
 }
 
-function makeRun({ exists = false, failOn } = {}) {
+function makeRun({ exists = false, failOn, repoError, viewError } = {}) {
   const calls = [];
   const run = (args, options) => {
     calls.push({ args, options });
-    if (args[0] === 'release' && args[1] === 'view' && !exists) throw new Error('not found');
+    if (args[0] === 'api' && args[1] === `repos/${REPO}`) {
+      if (repoError) throw repoError;
+      return '';
+    }
+    if (args[0] === 'release' && args[1] === 'view') {
+      if (viewError) throw viewError;
+      if (!exists) throw new Error('release not found');
+      return '';
+    }
     if (failOn && args[1] === failOn) throw new Error(`mock failure: ${failOn}`);
     return '';
   };
@@ -106,6 +127,7 @@ test('publishRelease 创建/更新/预发布都上传完整十包 + SHA256SUMS.t
   {
     const { calls, run } = makeRun({ exists: false });
     const result = publishRelease({
+      repo: REPO,
       tag: TAG,
       version: VERSION,
       sourceCommit: SOURCE,
@@ -113,11 +135,15 @@ test('publishRelease 创建/更新/预发布都上传完整十包 + SHA256SUMS.t
       notesFile: notes,
       run,
     });
-    assert.equal(calls.length, 2);
-    assert.deepEqual(calls[0].args, ['release', 'view', TAG]);
-    const create = calls[1].args;
+    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[0].args, ['api', `repos/${REPO}`]);
+    assert.deepEqual(calls[1].args, ['release', 'view', TAG, '--repo', REPO]);
+    assert.equal(calls[1].options.env.GH_REPO, REPO);
+    const create = calls[2].args;
     assert.deepEqual(create.slice(0, 3), ['release', 'create', TAG]);
     assert.ok(create.includes('--verify-tag'));
+    assert.ok(create.includes('--repo'));
+    assert.ok(create.includes(REPO));
     assert.ok(create.includes('--title'));
     assert.ok(create.includes('--notes-file'));
     const assets = assetArgs(create);
@@ -135,6 +161,7 @@ test('publishRelease 创建/更新/预发布都上传完整十包 + SHA256SUMS.t
   {
     const { calls, run } = makeRun({ exists: true });
     publishRelease({
+      repo: REPO,
       tag: TAG,
       version: VERSION,
       sourceCommit: SOURCE,
@@ -142,12 +169,15 @@ test('publishRelease 创建/更新/预发布都上传完整十包 + SHA256SUMS.t
       notesFile: notes,
       run,
     });
-    assert.equal(calls.length, 3);
-    assert.deepEqual(calls[0].args, ['release', 'view', TAG]);
-    assert.deepEqual(calls[1].args.slice(0, 3), ['release', 'edit', TAG]);
-    const upload = calls[2].args;
+    assert.equal(calls.length, 4);
+    assert.deepEqual(calls[0].args, ['api', `repos/${REPO}`]);
+    assert.deepEqual(calls[1].args, ['release', 'view', TAG, '--repo', REPO]);
+    assert.deepEqual(calls[2].args.slice(0, 3), ['release', 'edit', TAG]);
+    assert.ok(calls[2].args.includes('--repo') && calls[2].args.includes(REPO));
+    const upload = calls[3].args;
     assert.deepEqual(upload.slice(0, 3), ['release', 'upload', TAG]);
     assert.ok(upload.includes('--clobber'));
+    assert.ok(upload.includes('--repo') && upload.includes(REPO));
     const assets = assetArgs(upload);
     assert.equal(assets.length, 11);
     for (const name of expectedNames)
@@ -166,6 +196,7 @@ test('publishRelease 创建/更新/预发布都上传完整十包 + SHA256SUMS.t
     for (const exists of [false, true]) {
       const { calls, run } = makeRun({ exists });
       const result = publishRelease({
+        repo: REPO,
         tag: preTag,
         version: preVersion,
         sourceCommit: SOURCE,
@@ -176,18 +207,23 @@ test('publishRelease 创建/更新/预发布都上传完整十包 + SHA256SUMS.t
       assert.equal(result.prerelease, true);
       const command = calls.at(-1).args;
       if (exists) {
+        assert.equal(calls.length, 4);
         assert.ok(command.includes('--clobber'));
-        assert.ok(calls[1].args.includes('--prerelease'));
+        assert.ok(calls[2].args.includes('--prerelease'));
+        assert.ok(calls[2].args.includes(REPO));
       } else {
+        assert.equal(calls.length, 3);
         assert.ok(command.includes('--verify-tag'));
         assert.ok(command.includes('--prerelease'));
       }
+      assert.ok(command.includes('--repo') && command.includes(REPO));
       assert.equal(assetArgs(command).length, 11);
     }
   }
 
   // releaseCommands 直接调用也保留 sums
   const commands = releaseCommands({
+    repo: REPO,
     tag: TAG,
     version: VERSION,
     assets: ['a.tar.gz', 'SHA256SUMS.txt'],
@@ -201,7 +237,21 @@ test('publishRelease 创建/更新/预发布都上传完整十包 + SHA256SUMS.t
     'a.tar.gz',
     'SHA256SUMS.txt',
     '--clobber',
+    '--repo',
+    REPO,
   ]);
+  assert.throws(
+    () =>
+      releaseCommands({
+        repo: '../bad',
+        tag: TAG,
+        version: VERSION,
+        assets: ['a'],
+        notesFile: notes,
+        releaseExists: false,
+      }),
+    /目标仓库无效/,
+  );
 });
 
 test('publishRelease 失败分支向上传播且不会继续执行后续 gh 命令', async (t) => {
@@ -211,6 +261,7 @@ test('publishRelease 失败分支向上传播且不会继续执行后续 gh 命�
   await createReleaseSet(dir);
   const notes = notesFile(base);
   const common = {
+    repo: REPO,
     tag: TAG,
     version: VERSION,
     sourceCommit: SOURCE,
@@ -220,17 +271,53 @@ test('publishRelease 失败分支向上传播且不会继续执行后续 gh 命�
   {
     const { calls, run } = makeRun({ exists: false, failOn: 'create' });
     assert.throws(() => publishRelease({ ...common, run }), /mock failure: create/);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
   }
   {
     const { calls, run } = makeRun({ exists: true, failOn: 'edit' });
     assert.throws(() => publishRelease({ ...common, run }), /mock failure: edit/);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
   }
   {
     const { calls, run } = makeRun({ exists: true, failOn: 'upload' });
     assert.throws(() => publishRelease({ ...common, run }), /mock failure: upload/);
+    assert.equal(calls.length, 4);
+  }
+  // 仓库确认失败或 Release 查询异常不得进入创建/写入
+  {
+    const { calls, run } = makeRun({ repoError: new Error('HTTP 500: server error') });
+    assert.throws(() => publishRelease({ ...common, run }), /无法确认目标仓库/);
+    assert.equal(calls.length, 1);
+    assert.equal(
+      calls.some((call) => call.args[0] === 'release'),
+      false,
+    );
+  }
+  for (const viewError of [
+    new Error(
+      'Get "https://api.github.com/repos/owner/repo/releases/tags/v1.2.3": connection refused',
+    ),
+    new Error('fatal: not a git repository (or any of the parent directories): .git'),
+  ]) {
+    const { calls, run } = makeRun({ viewError });
+    assert.throws(() => publishRelease({ ...common, run }), /查询 Release .*失败/);
+    assert.equal(calls.length, 2);
+    assert.equal(
+      calls.some((call) => ['create', 'edit', 'upload'].includes(call.args[1])),
+      false,
+    );
+  }
+  // HTTP 404/明确不存在才进入创建
+  for (const viewError of [
+    new Error('release not found'),
+    new Error('HTTP 404: Not Found (HTTP 404)'),
+    new Error('Could not find a release of v1.2.3 for owner/repo'),
+  ]) {
+    const { calls, run } = makeRun({ viewError });
+    const result = publishRelease({ ...common, run });
+    assert.equal(result.tag, TAG);
     assert.equal(calls.length, 3);
+    assert.deepEqual(calls[2].args.slice(0, 3), ['release', 'create', TAG]);
   }
 });
 
@@ -341,6 +428,7 @@ test('发布资产与身份校验拒绝缺失、重复、多余、错版、tag �
   assert.throws(
     () =>
       publishRelease({
+        repo: REPO,
         tag: TAG,
         version: VERSION,
         sourceCommit: SOURCE,
@@ -352,6 +440,169 @@ test('发布资产与身份校验拒绝缺失、重复、多余、错版、tag �
       }),
     /缺少/,
   );
+});
+
+test('无 .git 的发布工作根目录：CLI 显式绑定仓库并离线验证创建/更新/预发布/错误停止与 11 件参数', {
+  skip: process.platform === 'win32',
+}, async (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'weqbot-publish-layout-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, 'runner');
+  const home = join(root, 'home');
+  mkdirSync(home, { recursive: true });
+  assert.equal(existsSync(join(root, '.git')), false);
+  const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
+  cpSync(join(repoRoot, 'scripts'), join(root, '.tools', 'scripts'), { recursive: true });
+  mkdirSync(join(root, '.tools', 'packages', 'node', 'src'), { recursive: true });
+  cpSync(
+    join(repoRoot, 'packages', 'node', 'src', 'host-keys.json'),
+    join(root, '.tools', 'packages', 'node', 'src', 'host-keys.json'),
+  );
+  const bin = join(base, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const log = join(base, 'gh-calls.jsonl');
+  const fakeGh = join(bin, 'gh');
+  writeFileSync(
+    fakeGh,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, cwd: process.cwd(), ghRepo: process.env.GH_REPO }) + '\\n');
+const mode = process.env.FAKE_GH_MODE || 'create';
+if (args[0] === 'api' && args[1] && args[1].startsWith('repos/')) {
+  if (mode === 'repo-fail') {
+    process.stderr.write('gh: HTTP 500: server error\\n');
+    process.exit(1);
+  }
+  process.exit(0);
+}
+if (args[0] === 'release' && args[1] === 'view') {
+  if (mode === 'view-fail') {
+    process.stderr.write('error connecting to api.github.com: connection refused\\n');
+    process.exit(1);
+  }
+  if (mode === 'update' || mode === 'upload-fail') process.exit(0);
+  process.stderr.write('release not found\\n');
+  process.exit(1);
+}
+if (mode === 'upload-fail' && args[1] === 'upload') {
+  process.stderr.write('mock upload failed\\n');
+  process.exit(1);
+}
+if (mode === 'create-fail' && args[1] === 'create') {
+  process.stderr.write('mock create failed\\n');
+  process.exit(1);
+}
+process.exit(0);
+`,
+  );
+  chmodSync(fakeGh, 0o755);
+  const releaseDir = join(base, 'release');
+  mkdirSync(releaseDir, { recursive: true });
+  await createReleaseSet(releaseDir);
+  const notes = notesFile(base);
+  const runCli = (mode, { dir = releaseDir, version = VERSION, tag = TAG } = {}) => {
+    if (existsSync(log)) rmSync(log);
+    const env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: home,
+      GH_TOKEN: 'offline-placeholder',
+      GH_REPO: REPO,
+      FAKE_GH_LOG: log,
+      FAKE_GH_MODE: mode,
+    };
+    const readCalls = () =>
+      existsSync(log)
+        ? readFileSync(log, 'utf8')
+            .trim()
+            .split('\n')
+            .filter(Boolean)
+            .map((line) => JSON.parse(line))
+        : [];
+    try {
+      execFileSync(
+        process.execPath,
+        [
+          join(root, '.tools', 'scripts', 'publish-release.mjs'),
+          '--repo',
+          REPO,
+          '--tag',
+          tag,
+          '--version',
+          version,
+          '--source-commit',
+          SOURCE,
+          '--assets-dir',
+          dir,
+          '--notes-file',
+          notes,
+        ],
+        { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      return { ok: true, calls: readCalls() };
+    } catch (error) {
+      return { ok: false, error, calls: readCalls() };
+    }
+  };
+
+  // 创建：根目录无 .git，仓库确认/查询/创建全部显式绑定 + 11 件
+  const created = runCli('create');
+  assert.equal(created.ok, true, String(created.error?.stderr ?? ''));
+  assert.equal(created.calls.length, 3);
+  assert.equal(created.calls[0].cwd, root);
+  assert.equal(created.calls[0].ghRepo, REPO);
+  assert.deepEqual(created.calls[0].args, ['api', `repos/${REPO}`]);
+  assert.deepEqual(created.calls[1].args, ['release', 'view', TAG, '--repo', REPO]);
+  const create = created.calls[2].args;
+  assert.deepEqual(create.slice(0, 3), ['release', 'create', TAG]);
+  assert.ok(create.includes('--repo') && create.includes(REPO));
+  assert.equal(assetArgs(create).length, 11);
+
+  // 更新：edit + upload 都带 repo 与 11 件
+  const updated = runCli('update');
+  assert.equal(updated.ok, true, String(updated.error?.stderr ?? ''));
+  assert.equal(updated.calls.length, 4);
+  assert.ok(updated.calls[2].args.includes(REPO));
+  const upload = updated.calls[3].args;
+  assert.deepEqual(upload.slice(0, 3), ['release', 'upload', TAG]);
+  assert.ok(upload.includes('--clobber') && upload.includes('--repo') && upload.includes(REPO));
+  assert.equal(assetArgs(upload).length, 11);
+
+  // 预发布
+  const preVersion = '1.2.3-beta.1';
+  const preTag = `v${preVersion}`;
+  const preDir = join(base, 'pre-release');
+  mkdirSync(preDir, { recursive: true });
+  await createReleaseSet(preDir, { version: preVersion, tag: preTag });
+  const pre = runCli('create', { dir: preDir, version: preVersion, tag: preTag });
+  assert.equal(pre.ok, true, String(pre.error?.stderr ?? ''));
+  assert.ok(pre.calls[2].args.includes('--prerelease'));
+  assert.equal(assetArgs(pre.calls[2].args).length, 11);
+
+  // 仓库确认失败：只有 api 查询，绝不进入 release 请求
+  const repoFail = runCli('repo-fail');
+  assert.equal(repoFail.ok, false);
+  assert.equal(repoFail.calls.length, 1);
+  assert.equal(repoFail.calls[0].args[0], 'api');
+
+  // 查询失败：只查询仓库与 view，不创建/写入
+  const viewFail = runCli('view-fail');
+  assert.equal(viewFail.ok, false);
+  assert.equal(viewFail.calls.length, 2);
+  assert.equal(
+    viewFail.calls.some((call) => ['create', 'edit', 'upload'].includes(call.args[1])),
+    false,
+  );
+
+  // 创建/上传失败向上传播
+  const createFail = runCli('create-fail');
+  assert.equal(createFail.ok, false);
+  assert.equal(createFail.calls.length, 3);
+  const uploadFail = runCli('upload-fail');
+  assert.equal(uploadFail.ok, false);
+  assert.equal(uploadFail.calls.length, 4);
+  assert.equal(uploadFail.calls[3].args[1], 'upload');
 });
 
 test('verifyReleaseTag 接受轻量/附注 tag 指向精确提交并拒绝 tag 漂移', () => {

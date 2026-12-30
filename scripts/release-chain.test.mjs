@@ -367,12 +367,18 @@ test('五端候选归档、摘要往返、受控签名、重新组包、解压�
   );
   assert.match(workflow, /verify-release-tag\.mjs/);
   assert.match(workflow, /WEQBOT_SEA_NODE_VERSION: "26\.13\.1"/);
+  assert.match(workflow, /GH_REPO: \$\{\{ github\.repository \}\}/);
+  assert.match(publishJob, /--repo "\$REPO"/);
+  assert.match(workflow, /目标仓库：/);
+  assert.match(workflow, /publish-release\.mjs --repo \$\{REPO\}/);
   assert.match(workflow, /内置固定运行时，不需要系统 Node\.js/);
   assert.match(workflow, /native\/<platform>\/<arch>\/nt_helper\.node/);
   assert.doesNotMatch(workflow, /需要 Node\.js ≥ 22\.12\.0/);
   assert.doesNotMatch(workflow, /原生组件目录可用/);
   // 发布命令保留 tag/预发布/覆盖语义
+  const repo = 'owner/repo';
   const commands = releaseCommands({
+    repo,
     tag,
     version: '1.2.3-beta.1',
     assets: ['a.tar.gz', 'SHA256SUMS.txt'],
@@ -383,7 +389,9 @@ test('五端候选归档、摘要往返、受控签名、重新组包、解压�
   assert.ok(commands[0].includes('--prerelease'));
   assert.ok(commands[0].includes('--verify-tag'));
   assert.ok(commands[0].includes('SHA256SUMS.txt'));
+  assert.ok(commands[0].includes('--repo') && commands[0].includes(repo));
   const editCommands = releaseCommands({
+    repo,
     tag,
     version,
     assets: ['a.tar.gz', 'SHA256SUMS.txt'],
@@ -398,5 +406,7 @@ test('五端候选归档、摘要往返、受控签名、重新组包、解压�
     'a.tar.gz',
     'SHA256SUMS.txt',
     '--clobber',
+    '--repo',
+    repo,
   ]);
 });

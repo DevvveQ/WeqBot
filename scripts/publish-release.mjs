@@ -119,7 +119,39 @@ export function verifyPublishAssets({ assetsDir, tag, version, sourceCommit }) {
   return [...names, SUMS_FILE];
 }
 
-export function releaseCommands({ tag, version, assets, notesFile, releaseExists }) {
+export function validateRepository(repo) {
+  const text = String(repo ?? '');
+  const parts = text.split('/');
+  if (
+    parts.length !== 2 ||
+    parts.some((part) => !part || part === '.' || part === '..' || !/^[A-Za-z0-9_.-]+$/.test(part))
+  )
+    throw new Error(`目标仓库无效（需要 owner/repo）：${repo}`);
+  return text;
+}
+
+function failureText(error) {
+  return [error?.stderr, error?.stdout, error?.message]
+    .filter(Boolean)
+    .map((item) => String(item))
+    .join('\n')
+    .trim();
+}
+
+export function isReleaseNotFoundError(error) {
+  const text = failureText(error);
+  if (!text || /not a git repository/i.test(text)) return false;
+  return (
+    /\brelease not found\b/i.test(text) ||
+    /\bCould not find a release of\b/i.test(text) ||
+    /\bHTTP 404\b/i.test(text) ||
+    /\bNot Found\s*\(HTTP 404\)/i.test(text) ||
+    /\(HTTP 404\)/i.test(text)
+  );
+}
+
+export function releaseCommands({ tag, version, repo, assets, notesFile, releaseExists }) {
+  const targetRepo = validateRepository(repo);
   const prerelease = String(version).includes('-') ? ['--prerelease'] : [];
   if (!assets.length) throw new Error('没有可上传的发布资产');
   if (releaseExists) {
@@ -128,13 +160,15 @@ export function releaseCommands({ tag, version, assets, notesFile, releaseExists
         'release',
         'edit',
         tag,
+        '--repo',
+        targetRepo,
         '--title',
         `WeqBot ${tag}`,
         '--notes-file',
         notesFile,
         ...prerelease,
       ],
-      ['release', 'upload', tag, ...assets, '--clobber'],
+      ['release', 'upload', tag, ...assets, '--clobber', '--repo', targetRepo],
     ];
   }
   return [
@@ -144,6 +178,8 @@ export function releaseCommands({ tag, version, assets, notesFile, releaseExists
       tag,
       ...assets,
       '--verify-tag',
+      '--repo',
+      targetRepo,
       '--title',
       `WeqBot ${tag}`,
       '--notes-file',
@@ -154,6 +190,7 @@ export function releaseCommands({ tag, version, assets, notesFile, releaseExists
 }
 
 export function publishRelease({
+  repo,
   tag,
   version,
   sourceCommit,
@@ -162,22 +199,48 @@ export function publishRelease({
   gh = 'gh',
   run = (args, options) => execFileSync(gh, args, { stdio: 'inherit', ...options }),
 }) {
-  if (!tag || !version || !sourceCommit || !assetsDir || !notesFile)
-    throw new Error('发布需要 tag/version/sourceCommit/assetsDir/notesFile');
+  if (!repo || !tag || !version || !sourceCommit || !assetsDir || !notesFile)
+    throw new Error('发布需要 repo/tag/version/sourceCommit/assetsDir/notesFile');
+  const targetRepo = validateRepository(repo);
   if (!existsSync(notesFile)) throw new Error(`缺少发布说明：${notesFile}`);
   const assetNames = verifyPublishAssets({ assetsDir, tag, version, sourceCommit });
   const base = resolve(assetsDir);
   const assets = assetNames.map((name) => join(base, name));
+  const env = { ...process.env, GH_REPO: targetRepo };
+  const invoke = (args, options = {}) =>
+    run(args, { ...options, env: { ...env, ...(options.env ?? {}) } });
+  // 工作根目录可能只有 .tools 而没有 .git；先确认目标仓库可达，禁止失败时进入创建/写入。
+  try {
+    invoke(['api', `repos/${targetRepo}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+  } catch (error) {
+    throw new Error(
+      `无法确认目标仓库 ${targetRepo}（停止发布，不创建或写入 Release）：${failureText(error)}`,
+    );
+  }
   let releaseExists = false;
   try {
-    run(['release', 'view', tag], { stdio: 'ignore' });
+    invoke(['release', 'view', tag, '--repo', targetRepo], {
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
     releaseExists = true;
-  } catch {
+  } catch (error) {
+    if (!isReleaseNotFoundError(error))
+      throw new Error(
+        `查询 Release ${tag} 失败（停止发布，不创建或写入 Release）：${failureText(error)}`,
+      );
     releaseExists = false;
   }
-  const commands = releaseCommands({ tag, version, assets, notesFile, releaseExists });
-  for (const args of commands) run(args);
+  const commands = releaseCommands({
+    tag,
+    version,
+    repo: targetRepo,
+    assets,
+    notesFile,
+    releaseExists,
+  });
+  for (const args of commands) invoke(args);
   return {
+    repo: targetRepo,
     tag,
     version,
     prerelease: String(version).includes('-'),
@@ -193,6 +256,7 @@ function option(name) {
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   try {
     const result = publishRelease({
+      repo: option('--repo') ?? process.env.GH_REPO,
       tag: option('--tag'),
       version: option('--version'),
       sourceCommit: option('--source-commit'),
