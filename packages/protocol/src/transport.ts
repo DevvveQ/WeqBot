@@ -15,7 +15,9 @@
 import { WeqBotError } from '@weqbot/common';
 import type { NativePort, SessionId } from '@weqbot/wire';
 import { signRedBagRequest as signRedBagRequestTs } from './redbag/sign';
-import { oidbCommand, resolveSign, type ResolvedSign } from './sign-policy';
+import { oidbCommand } from './sign-policy';
+import { resolveTransportSign, type SignResolver } from './sign-snapshot';
+import type { ResolvedSign } from './sign-types';
 
 /** 本层用到的最小原生切片，方便测试传桩。 */
 export type PacketNative = Pick<NativePort, 'sendPacket' | 'sendOidbPacket'>;
@@ -47,10 +49,19 @@ export interface OidbRequest {
 /**
  * 按命令查表得到要传给 native 的签名参数。
  *
+ * 解析顺序：显式传入的 `resolver` → 已配置的会话级 `SignPolicyRegistry`（按
+ * sessionId 取当前完整快照）→ 旧平台兼容内置表。一次发包只取一次判定。
+ *
  * `override` 只给调试开关用；业务代码一律不要传，否则会绕过中央表。
  */
-function signArgs(cmd: string, override?: Partial<ResolvedSign>): ResolvedSign {
-  return override ? { ...resolveSign(cmd), ...override } : resolveSign(cmd);
+function signArgs(
+  sessionId: SessionId,
+  cmd: string,
+  override?: Partial<ResolvedSign>,
+  resolver?: SignResolver,
+): ResolvedSign {
+  const resolved = resolveTransportSign(sessionId, cmd, process.platform, resolver);
+  return override ? { ...resolved, ...override } : resolved;
 }
 
 /** 会话句柄由 native 从 1 开始分配；0 / 负数 / 小数一律视为调用方 bug。 */
@@ -70,9 +81,15 @@ export async function sendOidb(
   sessionId: SessionId,
   req: OidbRequest,
   override?: Partial<ResolvedSign>,
+  resolver?: SignResolver,
 ): Promise<Uint8Array> {
   assertSessionId(sessionId, 'sendOidb');
-  const { needSign, mode: signMode } = signArgs(oidbCommand(req.command, req.subCommand), override);
+  const { needSign, mode: signMode } = signArgs(
+    sessionId,
+    oidbCommand(req.command, req.subCommand),
+    override,
+    resolver,
+  );
   const reply = await nt.sendOidbPacket(
     sessionId,
     req.command,
@@ -97,9 +114,10 @@ export async function sendPacket(
   cmd: string,
   body: Uint8Array,
   override?: Partial<ResolvedSign>,
+  resolver?: SignResolver,
 ): Promise<Uint8Array> {
   assertSessionId(sessionId, 'sendPacket');
-  const { needSign, mode: signMode } = signArgs(cmd, override);
+  const { needSign, mode: signMode } = signArgs(sessionId, cmd, override, resolver);
   const reply = await nt.sendPacket(sessionId, cmd, Buffer.from(body), needSign, signMode);
   return new Uint8Array(reply);
 }

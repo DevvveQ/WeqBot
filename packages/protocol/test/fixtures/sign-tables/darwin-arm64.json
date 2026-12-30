@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "target": "darwin-arm64",
+  "wrapperSha256": "0303030303030303030303030303030303030303030303030303030303030303",
+  "mode2": [
+    "Fixture.ModeTwo",
+    "Fixture.Special.__proto__"
+  ],
+  "mode3": [
+    "Fixture.Case.Sensitive",
+    "Fixture.ModeThree",
+    "Fixture.NotOnWin",
+    "Fixture.Special.constructor",
+    "fixture.case.sensitive"
+  ],
+  "qqVersion": "9.9.99-fixture",
+  "source": "synthetic fixture darwin-arm64",
+  "assetSha256": "abababababababababababababababababababababababababababababababab",
+  "extractedAt": "2026-12-30T00:00:00Z",
+  "extractorCommit": "fixture-commit",
+  "scannerVersion": "fixture-scanner-1",
+  "selfCheck": true,
+  "elapsedMs": 12.5
+}

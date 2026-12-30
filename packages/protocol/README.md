@@ -17,26 +17,26 @@
 `@weqbot/protocol/guild` 是 QQ 频道协议的入口，实现放在 [`src/guild`](src/guild)，与
 `src/qzone` 同级。QQ 频道的 Web RPC 共用已有 HTTP 传输和 `computeBkn`。
 
-| 入口 | 数据及续页 |
-| --- | --- |
-| `parseNuxtSsrHtml(html)` | 从 HTML 的内嵌 Nuxt JSON 恢复引用、容器和常见 Vue 包裹值。可指定应用 ID 和自定义 reviver。 |
-| `getMyGuilds(credential)` | 从首页 SSR 读取当前账号的「我的频道」。有 HTML 时可直接调用 `parseMyGuilds(html)`。 |
-| `getGuildDynamicPage(credential, tab, cursor?)` | `hot` 为热门，`latest` 为最新。每种标签有独立的会话和页序。 |
-| `getGuildRecommendations(credential, cursor?)` | 按网页的方式成批加载「发现频道」。服务端可能重复推荐同一个频道。 |
-| `searchGuildGlobal(credential, keyword, cursor?)` | 全局搜索的「全部」标签。每条结果保留原始字段，并提供解码后的 `layout` 对象。 |
-| `getGuildInfo(credential, guild)` | 按频道短号或内部 ID 获取资料、子频道与分类。频道 ID 和子频道 ID 都是字符串。 |
-| `getGuildTopFeeds(credential, guild)` | 获取频道首页置顶项，结果包含 `feed_id` 和服务端原始字段。 |
-| `getGuildFeedPage(credential, guild, options?)` | 获取频道首页帖子。设置 `options.channelId` 后读取对应的论坛子频道。 |
-| `getGuildPostDetail(credential, post)` | 获取帖子内容和登录用户在详情页的状态。 |
-| `getGuildCurrentUserInfo(credential, guildId)` | 获取当前账号在频道中的资料，包括 tinyId、昵称和频道内名称。 |
-| `getGuildPostCommentPage(credential, post, cursor?)` | 获取顶层评论。每条评论带有首批 `replies` 和可用的 `nextReplyPage`。 |
-| `getGuildPostReplyPage(credential, post, cursor)` | 续取指定评论的楼中楼回复。首次使用该评论的 `nextReplyPage`，之后使用上一页的 `next`。 |
-| `uploadGuildImage(credential, guild, bytes, signal?)` | 分片上传图片。将返回的图片引用传给发帖、评论或回复入口。 |
-| `publishGuildPost(credential, draft, options)` | 发帖，支持 AI 声明。省略 `channelId` 时读取该频道的默认发帖子频道。 |
-| `createGuildPostComment(credential, detail, content, options)` | 发顶层评论。传入 `getGuildPostDetail` 返回的帖子详情和当前用户资料。 |
-| `createGuildPostReply(credential, detail, draft, options)` | 发楼中楼回复。传入顶层 `comment`，回复楼中楼时再传 `targetReply`。 |
-| `setGuildPostLiked(credential, post, liked)` | 点赞或取消点赞。 |
-| `getGuildPostShareUrl(credential, post)` | 获取帖子分享短链。 |
+| 入口                                                           | 数据及续页                                                                                 |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `parseNuxtSsrHtml(html)`                                       | 从 HTML 的内嵌 Nuxt JSON 恢复引用、容器和常见 Vue 包裹值。可指定应用 ID 和自定义 reviver。 |
+| `getMyGuilds(credential)`                                      | 从首页 SSR 读取当前账号的「我的频道」。有 HTML 时可直接调用 `parseMyGuilds(html)`。        |
+| `getGuildDynamicPage(credential, tab, cursor?)`                | `hot` 为热门，`latest` 为最新。每种标签有独立的会话和页序。                                |
+| `getGuildRecommendations(credential, cursor?)`                 | 按网页的方式成批加载「发现频道」。服务端可能重复推荐同一个频道。                           |
+| `searchGuildGlobal(credential, keyword, cursor?)`              | 全局搜索的「全部」标签。每条结果保留原始字段，并提供解码后的 `layout` 对象。               |
+| `getGuildInfo(credential, guild)`                              | 按频道短号或内部 ID 获取资料、子频道与分类。频道 ID 和子频道 ID 都是字符串。               |
+| `getGuildTopFeeds(credential, guild)`                          | 获取频道首页置顶项，结果包含 `feed_id` 和服务端原始字段。                                  |
+| `getGuildFeedPage(credential, guild, options?)`                | 获取频道首页帖子。设置 `options.channelId` 后读取对应的论坛子频道。                        |
+| `getGuildPostDetail(credential, post)`                         | 获取帖子内容和登录用户在详情页的状态。                                                     |
+| `getGuildCurrentUserInfo(credential, guildId)`                 | 获取当前账号在频道中的资料，包括 tinyId、昵称和频道内名称。                                |
+| `getGuildPostCommentPage(credential, post, cursor?)`           | 获取顶层评论。每条评论带有首批 `replies` 和可用的 `nextReplyPage`。                        |
+| `getGuildPostReplyPage(credential, post, cursor)`              | 续取指定评论的楼中楼回复。首次使用该评论的 `nextReplyPage`，之后使用上一页的 `next`。      |
+| `uploadGuildImage(credential, guild, bytes, signal?)`          | 分片上传图片。将返回的图片引用传给发帖、评论或回复入口。                                   |
+| `publishGuildPost(credential, draft, options)`                 | 发帖，支持 AI 声明。省略 `channelId` 时读取该频道的默认发帖子频道。                        |
+| `createGuildPostComment(credential, detail, content, options)` | 发顶层评论。传入 `getGuildPostDetail` 返回的帖子详情和当前用户资料。                       |
+| `createGuildPostReply(credential, detail, draft, options)`     | 发楼中楼回复。传入顶层 `comment`，回复楼中楼时再传 `targetReply`。                         |
+| `setGuildPostLiked(credential, post, liked)`                   | 点赞或取消点赞。                                                                           |
+| `getGuildPostShareUrl(credential, post)`                       | 获取帖子分享短链。                                                                         |
 
 首屏省略游标。续页传入上一页的 `next`，它为 `null` 时结束。发现频道没有已验证的固定页码或完整遍历语义。
 调用方提供已有的 `{ uin, pskey }`，其中 `pskey` 对应 `pd.qq.com`。服务端错误交回调用方处理，票据可持续复用至明确失效。
@@ -126,3 +126,39 @@ diff -r ../WeQ/packages/protocol/src packages/protocol/src
 非商业自用没有问题。但**对外发版属于公开发布**：发布前需要确认这条口径仍然成立，
 或把相关文件改写成独立实现。新增抄自 SnowLuma 的文件，在文件头写明来源路径
 （现有做法，见 `src/oidb/group-admin/set-group-admin.ts`）。
+
+## 动态签名策略
+
+`@weqbot/protocol` 是签名策略的唯一实现，保持纯 TS：不读磁盘、不加载 native。实际
+`(needSign, mode)` 由完整快照查表给出，注册目录与实测证据只用于审计：
+
+- `SignPolicyRegistry`：按 `(target, wrapperSha256)` 保存已激活扫描表，按 `sessionId`
+  绑定会话；精确匹配扫描表优先，否则回落同端内置完整表。`viewForSession()` 捕获当前
+  快照供一次请求内复用，之后替换快照不影响进行中的 view。
+- `parseSignSnapshot(input, expectations?)`：内置表/离线表的通用完整表校验
+  （`schemaVersion/target/wrapperSha256/mode2/mode3`、UTF-8 升序、去重、互斥、Linux
+  mode2 为空）。
+- 扫描结果 / 缓存恢复必须通过 `parseSignScanResult()`、`installSnapshot()` 或
+  `installScanResult(input, { target, wrapperSha256 })`：在通用校验之上强制
+  `selfCheck === true`、非空字符串 `scannerVersion`、有限非负 `elapsedMs`（与 B N-API
+  形状对齐），并核对预期 target / wrapper 摘要；失败、缺字段、错误类型、坏耗时或错配
+  对象抛错，不覆盖已生效表。
+- `setDefaultSignPolicy(policy)`：让 `sendPacket` / `sendOidb` 按 `sessionId` 自动查当前
+  快照；也可给这两个函数最后一个参数传显式 `SignResolver`。显式 `override` 语义保持
+  为只覆盖传入字段。未配置时回落旧平台兼容内置表 `resolveSign(cmd, platform?, target?)`。
+  设置进程默认策略后所有 transport 调用都必须先绑定会话（未绑定会抛明确诊断，不回退
+  内置表）；`sessionId` 是 native 会话句柄而非 PID，多宿主请各持注册表或显式 resolver。
+- `SIGN_REGISTRATIONS` 保持纯注册目录；`SIGN_RULES` 与 `SignRule`/`PerPlatform`/
+  `SignRuleSwitch` 作为只读兼容视图保留，其规则按需从五端内置表派生（不另写静态策略，
+  模块导入不解析内置表），等价规则可能被归一为简写。`Object.hasOwn`/`in`/`Object.keys`
+  只依赖注册目录；若未来内置表出现旧 `SignRule` 无法表示的同端切片或跨平台 mode 差异，
+  仅读取该条旧值时抛明确错误并引导改用 `resolveSignForTarget` / `getBuiltinSignSnapshot`，
+  精确 target 查询与 transport 保留差异。`auditSignRules()` 对原型属性等任意命令安全，
+  且拒绝 platform 与 target 冲突。
+- 五端内置完整表由 `node --import tsx scripts/sign-tables.mjs generate /path/to/handoff/A`
+  从 A 交付离线生成，用 `... check /path/to/handoff/A`（也可用 `WEQ_SIGN_TABLES_DIR`
+  或 `pnpm sign:tables:check -- /path/to/handoff/A`）逐字节核验；脚本不含个人工作区
+  路径，也不执行 git 历史源码。
+- 测试夹具位于 `test/fixtures/sign-tables/` 与 `test/sign-policy.test.ts`（脱敏合成扫描
+  结果，覆盖注册/未注册、mode 2↔3、真实内置命令删除与恢复、扫描失败不污染、大小写、
+  特殊键、审计原型属性、跨 target/wrapper/会话隔离、替换快照与 fake native 参数断言）。

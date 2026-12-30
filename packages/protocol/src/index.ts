@@ -30,9 +30,9 @@ export type { ProtoMessage, ProtoField, ScalarType } from './protobuf';
 
 export { sendOidb, sendPacket } from './transport';
 /**
- * 签名策略集中在 `sign-policy.ts`：按 wire 命令查表得到 `(needSign, mode)`，
- * `transport.ts` 是唯一分发点。三端签名集合不同（Linux 与 Windows / macOS），
- * 表里逐条登记，禁止取并集。
+ * 签名策略集中在 `sign-policy.ts` / `sign-snapshot.ts`：按 wire 命令查当前完整快照得到
+ * `(needSign, mode)`，`transport.ts` 是唯一分发点。五端内置表由 A 交付离线生成，
+ * 注册目录与实测审计分离；公开 `resolveSign`、`SIGN_RULES` 兼容视图保持。
  */
 export type { PacketNative, OidbNative, TrpcNative, OidbRequest } from './transport';
 export {
@@ -40,9 +40,47 @@ export {
   formatSignAudit,
   MEASURED_COMMANDS,
   type SignAuditEntry,
+  type SignAuditOptions,
+  type SignEvidence,
 } from './sign-audit';
-export { oidbCommand, resolveSign, SIGN_RULES, UNCONFIRMED_SIGN_COMMANDS } from './sign-policy';
-export type { ResolvedSign, SignMode, SignRule } from './sign-policy';
+export {
+  createBuiltinSignResolver,
+  getBuiltinSignSnapshot,
+  getDefaultSignPolicy,
+  isSignTarget,
+  oidbCommand,
+  parseSignScanResult,
+  parseSignSnapshot,
+  platformOfSignTarget,
+  resolveSign,
+  resolveSignForTarget,
+  setDefaultSignPolicy,
+  SIGN_REGISTRATIONS,
+  SIGN_RULES,
+  SIGN_TARGETS,
+  signTargetForPlatform,
+  SignPolicyRegistry,
+  UNCONFIRMED_SIGN_COMMANDS,
+  validateAllBuiltinSignSnapshots,
+} from './sign-policy';
+export type {
+  PerPlatform,
+  ResolvedSign,
+  SignedCommand,
+  SignMode,
+  SignPolicyBinding,
+  SignPolicySource,
+  SignPolicyView,
+  SignResolver,
+  SignRule,
+  SignRuleSwitch,
+  SignScanExpectations,
+  SignScanResult,
+  SignSnapshot,
+  SignSnapshotExpectations,
+  SignTableSource,
+  SignTarget,
+} from './sign-policy';
 
 export { invokeOidb, invokeTrpc } from './oidb/invoke';
 export { GetUserStep, ReportSteps } from './sports';

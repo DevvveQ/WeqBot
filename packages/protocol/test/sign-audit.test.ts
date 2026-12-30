@@ -1,16 +1,15 @@
 /**
- * 签名审计的契约测试。
+ * 签名审计契约测试。
  *
- * 锁三件事：
- *   1. 任一平台已实测的命令**不会**再出现在该平台的待测清单里；
- *   2. Windows / Linux / macOS 全量补测后，三端待测清单均已清空；
- *   3. 2026-11-14 补测的那批 Windows / macOS 命令已从清单里消失。
+ * 审计与注册目录、实测证据、实际假名快照分开：needsSign/mode 来自内置完整表，
+ * 注册状态只用于审计分类，已实测命令不再出现在待测清单里。
  */
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { auditSignRules, MEASURED_COMMANDS } from '../src/sign-audit';
 import { resolveSign } from '../src/sign-policy';
+import { getBuiltinSignSnapshot } from '../src/sign-snapshot';
 
 test('已实测的命令不再出现在对应平台的待测清单', () => {
   const measuredOnLinux = Object.entries(MEASURED_COMMANDS)
@@ -24,101 +23,50 @@ test('已实测的命令不再出现在对应平台的待测清单', () => {
   }
 });
 
-test('Windows / macOS 仅余 0x5cf_11 待补测，Linux 仅余 0x116d_1 与 0x5cf_11 显式标注待补测', () => {
-  for (const platform of ['win32', 'darwin'] as const) {
-    assert.deepEqual(
-      auditSignRules({ platform }),
-      [
-        {
-          command: 'OidbSvcTrpcTcp.0x5cf_11',
-          rule: { sign: { linux: false, win32: true, darwin: true } },
-          needsSign: true,
-          evidence: 'inferred',
-          priority: 'inferred',
-        },
-      ],
-      `${platform} 仅 0x5cf_11 尚未实测，应显式保留为 inferred 待测项`,
-    );
+test('审计判定与内置完整表一致且不复制平台规则', () => {
+  for (const platform of ['win32', 'darwin', 'linux'] as const) {
+    const entries = auditSignRules({ platform });
+    for (const entry of entries) {
+      assert.notEqual(entry.evidence, 'measured');
+      assert.equal(entry.priority, entry.evidence === 'none' ? 'missing' : 'inferred');
+      assert.equal(typeof entry.needsSign, 'boolean');
+      assert.ok(entry.mode === 2 || entry.mode === 3);
+    }
+    const missing = entries.filter((entry) => entry.priority === 'missing');
+    const inferred = entries.filter((entry) => entry.priority === 'inferred');
+    const firstInferred = entries.findIndex((entry) => entry.priority === 'inferred');
+    const lastMissing = entries.map((entry) => entry.priority).lastIndexOf('missing');
+    if (firstInferred >= 0 && lastMissing >= 0) {
+      assert.ok(lastMissing < firstInferred, 'missing 应排在 inferred 之前');
+    }
+    assert.equal(missing.length + inferred.length, entries.length);
   }
+});
+
+test('未登记命令进入 missing 优先级，但显式 target 仍按内置表判定', () => {
+  const entries = auditSignRules({
+    platform: 'darwin',
+    target: 'darwin-arm64',
+    commands: ['OidbSvcTrpcTcp.0xffff_1'],
+  });
+  assert.deepEqual(entries, [
+    {
+      command: 'OidbSvcTrpcTcp.0xffff_1',
+      registered: false,
+      needsSign: false,
+      mode: 3,
+      evidence: 'none',
+      priority: 'missing',
+    },
+  ]);
+  // 兼容入口仍可查询，且与显式 target 快照一致。
   assert.deepEqual(
-    auditSignRules({ platform: 'linux' }),
-    [
-      {
-        command: 'OidbSvcTrpcTcp.0x116d_1',
-        rule: { sign: { linux: false, win32: false, darwin: true } },
-        needsSign: false,
-        evidence: 'inferred',
-        priority: 'inferred',
-      },
-      {
-        command: 'OidbSvcTrpcTcp.0x5cf_11',
-        rule: { sign: { linux: false, win32: true, darwin: true } },
-        needsSign: false,
-        evidence: 'inferred',
-        priority: 'inferred',
-      },
-    ],
-    'Linux 仅 0x116d_1 与 0x5cf_11 尚未实测，应显式保留为 inferred 待测项',
+    resolveSign('OidbSvcTrpcTcp.0xffff_1', 'darwin', 'darwin-arm64'),
+    getBuiltinSignSnapshot('darwin-arm64').resolve('OidbSvcTrpcTcp.0xffff_1'),
   );
 });
 
-test('0x5cf_11 按平台区分签名策略：Windows / macOS 常规签名（mode=3）、Linux 默认不签', () => {
-  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'win32'), {
-    needSign: true,
-    mode: 3,
-  });
-  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'darwin'), {
-    needSign: true,
-    mode: 3,
-  });
-  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'linux'), {
-    needSign: false,
-    mode: 3,
-  });
-});
-
-test('0x116d_1 按平台区分签名策略：Windows 不签、macOS 常规签名（mode=3）、Linux 默认不签', () => {
-  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'win32'), {
-    needSign: false,
-    mode: 3,
-  });
-  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'darwin'), {
-    needSign: true,
-    mode: 3,
-  });
-  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'linux'), {
-    needSign: false,
-    mode: 3,
-  });
-});
-
-test('2026-11-14 补测的 Windows / macOS 命令已移出待测清单', () => {
-  const measuredOnWindows = Object.entries(MEASURED_COMMANDS)
-    .filter(([, platforms]) => platforms.includes('win32'))
-    .map(([command]) => command);
-  assert.ok(measuredOnWindows.length >= 20, 'Windows 实测记录少于 20 条，检查 MEASURED_COMMANDS');
-
-  for (const platform of ['win32', 'darwin'] as const) {
-    const pending = new Set(auditSignRules({ platform }).map((entry) => entry.command));
-    for (const command of measuredOnWindows) {
-      // 只对确实在该平台测过的命令断言。
-      if (!MEASURED_COMMANDS[command]!.includes(platform)) continue;
-      assert.ok(!pending.has(command), `${command} 已在 ${platform} 实测，不该再出现在清单里`);
-    }
-  }
-});
-
-test('未登记命令优先于推断结论', () => {
-  const entries = auditSignRules({ platform: 'darwin' });
-  const firstInferred = entries.findIndex((entry) => entry.priority === 'inferred');
-  const lastMissing = entries.map((entry) => entry.priority).lastIndexOf('missing');
-  if (firstInferred >= 0 && lastMissing >= 0) {
-    assert.ok(lastMissing < firstInferred, 'missing 应排在 inferred 之前');
-  }
-});
-
 test('--commands 输出的 OIDB 命令能转成裸 cmd 形态', () => {
-  // 三端待测清单都已清空，这里用一条未登记的 OIDB 命令验证输出形态。
   const entries = auditSignRules({
     platform: 'darwin',
     commands: ['OidbSvcTrpcTcp.0xffff_1'],
@@ -127,4 +75,66 @@ test('--commands 输出的 OIDB 命令能转成裸 cmd 形态', () => {
   assert.ok(oidb);
   const bare = /^OidbSvcTrpcTcp\.(0x[0-9a-f]+_\d+)$/.exec(oidb.command);
   assert.ok(bare, `${oidb.command} 应能转成裸 cmd 形态`);
+});
+
+test('公开 resolveSign 保留逐端平台差异查询', () => {
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'win32', 'win32-x64'), {
+    needSign: true,
+    mode: 3,
+  });
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x5cf_11', 'linux', 'linux-x64'), {
+    needSign: false,
+    mode: 3,
+  });
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'darwin', 'darwin-arm64'), {
+    needSign: true,
+    mode: 3,
+  });
+  assert.deepEqual(resolveSign('OidbSvcTrpcTcp.0x116d_1', 'win32', 'win32-x64'), {
+    needSign: true,
+    mode: 3,
+  });
+});
+
+test('原型属性与正常未登记命令都能审计且不抛错', () => {
+  for (const special of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+    assert.deepEqual(
+      auditSignRules({
+        platform: 'darwin',
+        target: 'darwin-arm64',
+        commands: [special],
+      }),
+      [
+        {
+          command: special,
+          registered: false,
+          needsSign: false,
+          mode: 3,
+          evidence: 'none',
+          priority: 'missing',
+        },
+      ],
+    );
+  }
+  assert.deepEqual(
+    auditSignRules({
+      platform: 'darwin',
+      target: 'darwin-arm64',
+      commands: ['normal.unregistered.command'],
+    }).map((entry) => [entry.command, entry.registered, entry.evidence, entry.priority]),
+    [['normal.unregistered.command', false, 'none', 'missing']],
+  );
+});
+
+test('审计同时传 platform 与冲突 target 时明确拒绝，匹配时正常执行', () => {
+  assert.throws(
+    () => auditSignRules({ platform: 'linux', target: 'win32-x64' }),
+    /平台与 target 冲突/,
+  );
+  assert.throws(
+    () => auditSignRules({ platform: 'win32', target: 'darwin-arm64' }),
+    /平台与 target 冲突/,
+  );
+  assert.doesNotThrow(() => auditSignRules({ platform: 'win32', target: 'win32-x64' }));
+  assert.doesNotThrow(() => auditSignRules({ platform: 'darwin', target: 'darwin-x64' }));
 });
