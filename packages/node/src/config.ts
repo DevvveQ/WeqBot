@@ -18,6 +18,7 @@ import type { BotConfig, BotOneBotConfig } from '@weqbot/bot';
 /** 允许出现在配置文件里的顶层键。`account` 不在其中：账号只由 `--account` 给。 */
 const ALLOWED_KEYS = new Set([
   'native',
+  'signPolicy',
   'qq',
   'session',
   'secToken',

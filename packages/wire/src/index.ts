@@ -26,6 +26,7 @@ export type {
   SessionStatusEvent,
   SignMode,
   SignerPaths,
+  SignListScanResult,
   SsoSessionConfig,
   VerifyFileOptions,
 } from './types';
