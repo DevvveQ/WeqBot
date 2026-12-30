@@ -1,8 +1,26 @@
 {
-  "tag": "nt-helper-20261225-803ad3c",
-  "commit": "803ad3cfafdb8275941f8ce44b34ae10d731b160",
-  "builtAt": "2026-12-25T22:01:21.000Z",
-  "expiresAt": "2027-02-23T22:01:21.000Z",
-  "pinnedAt": "2026-12-25",
+  "manifestSha256": "54693f6a53a2a38965c9203ce464bd8b29bf32bac850288e7989287bb77fd29b",
+  "tag": "nt-helper-20261230-87a2524",
+  "commit": "87a252486d82b3ee5a766ac4d8902ff9516c9b46",
+  "builtAt": "2026-12-30T00:51:00.000Z",
+  "expiresAt": "2027-02-28T00:51:00.000Z",
+  "platforms": {
+    "win32-x64": {
+      "sha256": "819b670b4aa112dd3209aecb250012057b0c7b8547bdb9fdfee18e9bd93da8dc"
+    },
+    "linux-x64": {
+      "sha256": "700cd6f2807caed1c9fb59d6d3ea7edfa8e9b67cf7da3649d6b2109baac6742a"
+    },
+    "linux-arm64": {
+      "sha256": "f25bc44ee0a48bda73aa98629e64db99b5ac9cd9ed018c1bd5717361adfbd131"
+    },
+    "darwin-x64": {
+      "sha256": "66b2795cb79b633d043cbe045869c3e135035486a968f84f7a68414da9455a47"
+    },
+    "darwin-arm64": {
+      "sha256": "c112be123df71ecf814c47d035c17bdfc313aa2f45ab5b1d56d301b199da28be"
+    }
+  },
+  "pinnedAt": "2026-12-30",
   "note": "WeqBot 认这一份 native 构建（与 WeQ 同一份 full 产物；WeqBot 不用权限助手，也不读装扮资源）。升级：对同一明确 tag 使用 --version 验证后 --write-pin 并提交锚文件。"
 }
