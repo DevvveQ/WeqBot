@@ -32,7 +32,9 @@ test('protobuf captureUnknown 无损捕获 varint/fixed64/bytes/fixed32 与重�
   const decoded = decode(slim, Buffer.from(raw), { captureUnknown: true });
   assert.equal(decoded.known, 7);
   const unknown = extractUnknownFields(decoded);
-  assert.equal(Buffer.isBuffer((unknown?.tag_12 as { value: Uint8Array }).value), false);
+  const tag12 = unknown?.tag_12 as { value: Uint8Array } | undefined;
+  assert.ok(tag12);
+  assert.equal(Buffer.isBuffer(tag12.value), false);
   assert.deepEqual(unknown, {
     tag_9: { wire: 0, value: 1234567890123n },
     tag_12: { wire: 2, value: Uint8Array.from([0xde, 0xad, 0xbe, 0xef]) },
