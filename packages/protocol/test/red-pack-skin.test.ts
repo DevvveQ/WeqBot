@@ -49,6 +49,13 @@ test('推荐列表缺省为空，单皮肤查询仍编码 skin_id', () => {
   );
 });
 
+test('我的红包封面命令字独立于单个皮肤详情，请求固定 0803', async () => {
+  assert.equal(GetRedPackSkin.cmd, 'trpc.qpay.red_pack_skin.Skin.SsoGetSkinInfo');
+  assert.equal(GetRecommendedRedPackSkins.cmd, 'trpc.qpay.red_pack_skin.Skin.SsoGetSkinInfo');
+  assert.equal(GetUserRedPackSkins.cmd, 'trpc.qpay.red_pack_skin.Skin.SsoGetUserSkin');
+  assert.notEqual(GetUserRedPackSkins.cmd, GetRedPackSkin.cmd);
+});
+
 test('我的红包封面请求固定 0803，并保留有效期与主题字段', async () => {
   const reply = encode(GetUserRedPackSkins.respSchema, {
     skins: [

@@ -24,6 +24,7 @@ import { toInt } from '../shared';
 import type { TrpcNative } from '../../transport';
 
 const CMD = 'trpc.qpay.red_pack_skin.Skin.SsoGetSkinInfo';
+const USER_CMD = 'trpc.qpay.red_pack_skin.Skin.SsoGetUserSkin';
 
 /** 请求里 f1 的占位 trace id。服务端忽略它，固定用全零。 */
 export const RED_PACK_SKIN_TRACE_ID = '00000000-0000-0000-0000-000000000000';
@@ -330,7 +331,7 @@ export namespace GetRecommendedRedPackSkins {
  * f22 有效期截止秒、f23 状态标记。
  */
 export namespace GetUserRedPackSkins {
-  export const cmd = CMD;
+  export const cmd = USER_CMD;
   export const reqSchema = USER_REQ;
   export const respSchema = USER_RESP;
 
