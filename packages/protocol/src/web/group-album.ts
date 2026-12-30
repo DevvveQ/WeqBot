@@ -92,7 +92,8 @@ export async function getGroupAlbumListing(
     format: 'json',
     inCharset: 'utf-8',
     outCharset: 'utf-8',
-    qua: 'V1_IPH_SQ_6.2.0_0_HDBM_T',
+    // 对齐原版桌面内嵌 Web 空间相册的 H5 QUA（实测空群与非空群均与旧 iPhone QUA 逐字段一致）。
+    qua: 'V1_HT5_QZ_3.4.0_001_IDC_B',
     cmd: 'qunGetAlbumList',
     qunId: groupId,
     qunid: groupId,
