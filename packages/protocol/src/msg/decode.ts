@@ -916,7 +916,40 @@ function liftElemList(
     const item = liftElem(elem, dress);
     if (item !== undefined) lifted.push(item);
   }
-  return lifted.filter((el, i, arr) => !isTrailingFallback(el, arr[i - 1]));
+  const kept = lifted.filter((el, i, arr) => !isTrailingFallback(el, arr[i - 1]));
+  return stripMfaceFallbackText(kept) ?? kept;
+}
+
+/**
+ * 商城表情（mface）会紧跟一个内容等于外显名（`faceName`）或通用占位名的文字元素，
+ * 是给旧客户端的兼容副本；QQ 客户端/渲染层只展示 mface。协议解析后归一为单个 mface，
+ * 避免协议拉取的消息比本地库多出一条重复文字。
+ */
+function stripMfaceFallbackText(
+  elements: Record<string, unknown>[],
+): Record<string, unknown>[] | null {
+  const mfaces = elements.filter((el) => el.kind === 'mface');
+  if (mfaces.length !== 1 || elements.length <= 1) return null;
+  if (
+    !elements.every(
+      (el) => el.kind === 'mface' || (el.kind === 'text' && typeof el.textContent === 'string'),
+    )
+  ) {
+    return null;
+  }
+  const face = mfaces[0]!;
+  const rawName = typeof face.faceName === 'string' ? face.faceName.trim() : '';
+  const bareName = rawName.replace(/^\[|\]$/g, '').trim();
+  const labels = new Set(['[动画表情]', '[商城表情]']);
+  if (rawName) labels.add(rawName);
+  if (bareName) {
+    labels.add(bareName);
+    labels.add(`[${bareName}]`);
+  }
+  if (!elements.every((el) => el.kind !== 'text' || labels.has(String(el.textContent).trim()))) {
+    return null;
+  }
+  return mfaces;
 }
 export type LiveDecodeIncompleteReason =
   | 'unsupported-wire-element'

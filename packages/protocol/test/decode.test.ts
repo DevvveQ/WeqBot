@@ -381,6 +381,39 @@ test('超级表情去掉紧邻的升级提示，保留手打同名文字与普�
   );
 });
 
+test('商城表情后的同名兜底文字归并，只保留 mface；真实混合文字仍保留', () => {
+  const guid = '036a748cf94e1cb2aa2c4fbb7f0e38d4';
+  const mface = {
+    marketFace: {
+      faceName: '[端庄]',
+      itemType: 6,
+      faceInfo: 1,
+      marketEmoticonId: hexBytes(guid),
+      emojiPackId: 248897,
+      subType: 2,
+      encryptKey: '2f8f2e2c013ad17e',
+      previewWidth: 200,
+      previewHeight: 200,
+    },
+  };
+  const decoded = (elems: Record<string, unknown>[]) =>
+    decodeMessage(wrapGroupBody(elems)).elements;
+
+  const onlyFace = decoded([mface, { text: { str: '[端庄]' } }]);
+  assert.equal(onlyFace.length, 1);
+  assert.equal(onlyFace[0]?.kind, 'mface');
+  assert.equal(onlyFace[0]?.faceName, '[端庄]');
+  assert.equal(onlyFace[0]?.emojiPackId, 248897);
+  assert.equal(Buffer.from(onlyFace[0]?.marketEmoticonId as Uint8Array).toString('hex'), guid);
+
+  for (const fallback of ['端庄', '[商城表情]', '[动画表情]']) {
+    assert.equal(decoded([mface, { text: { str: fallback } }]).length, 1);
+  }
+  assert.equal(decoded([mface, { text: { str: '后面真的还有字' } }]).length, 2);
+  assert.equal(decoded([{ text: { str: '前面' } }, mface, { text: { str: '[端庄]' } }]).length, 3);
+  assert.equal(decoded([mface, mface, { text: { str: '[端庄]' } }]).length, 3);
+});
+
 test('RESPONSE_HEAD tag 3/4 解码为 fromAppId 与 fromInstId', () => {
   const bytes = encode(RESPONSE_HEAD, {
     fromUin: 10001,
