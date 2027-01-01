@@ -5,7 +5,7 @@
  *   - `word_list`  分页读取群内已抽取的幸运字符，带当前默认字符与点亮进度；
  *   - `equip`      把某个已抽取的幸运字符设为群默认；
  *   - `draw_lottery` 抽取一个新的幸运字符；
- *   - `setting`    启用 / 关闭群幸运字符功能（`cmd` 1 / 0）。
+ *   - `setting`    启用 / 关闭群幸运字符功能（`cmd` 1 / 2）。
  *
  * 认证：`bkn = bkn(skey)`（URL 查询参数），cookie 需同时带 `qun.qq.com` 的 `p_skey` 与全局 `skey`
  * （实测仅带 `p_skey` 服务端返 41 `cookie has not skey`，`bkn` 按 `p_skey` 计算返 41 `bkn auth fail`）。
@@ -459,7 +459,7 @@ export async function setGroupLuckyWordEnabled(
   await postLuckyWord(
     cred,
     'setting',
-    { group_code: groupCodeValue(groupCode), cmd: enabled ? 1 : 0 },
+    { group_code: groupCodeValue(groupCode), cmd: enabled ? 1 : 2 },
     enabled ? '启用群幸运字符' : '关闭群幸运字符',
     false,
   );

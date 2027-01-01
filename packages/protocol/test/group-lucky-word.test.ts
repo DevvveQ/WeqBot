@@ -196,7 +196,7 @@ test('切换与启用只发一次，字段与抓包一致', async () => {
   });
   assert.match(calls[1]!.url, /\/group_lucky_word\/setting\?bkn=\d+$/);
   assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), { group_code: 839351743, cmd: 1 });
-  assert.deepEqual(JSON.parse(String(calls[2]!.init?.body)), { group_code: 839351743, cmd: 0 });
+  assert.deepEqual(JSON.parse(String(calls[2]!.init?.body)), { group_code: 839351743, cmd: 2 });
 });
 
 test('抽取返回词与抽取者；缺词信息按没抽中返回，不抛格式异常', async () => {
