@@ -31,10 +31,11 @@
 - `getEmojiMallItems(cred, itemIds)`：调用 `getBatchItemList` 批量查询表情包详情，
   返回归一化后的 `EmojiMallItem[]`（`itemId`、`name`、`image`、`feeType`、`price`、
   上下架与来源馆信息等）；缺失的条目直接跳过。
-- `addEmojiMallPack(cred, { itemId })`：按抓包顺序执行 `CheckUniItem` → `uniSet` 领取 →
-  `getBqTabInfo` → `bq_add` 添加到表情面板，返回 `{ ok, itemId, ret, message, url, tabInfo, stage? }`。
+- `addEmojiMallPack(cred, { itemId })`：先 `CheckUniItem` 与 `getBqTabInfo` 校验状态，再执行
+  `uniSet` 领取与 `bq_add` 添加到表情面板，返回 `{ ok, itemId, ret, message, url, tabInfo, stage? }`。
+  付费 / VIP / SVIP 表情包在写请求前直接以 `stage: 'check'` 返回明确原因；
   `uniSet` / `bq_add` 写请求不自动重试；业务失败不抛异常，用 `ok: false` 和 `stage`
-  （`claim` / `add`）标明失败环节。仅完成服务端入库与添加，抓包里网页随后调起宿主 QQ
+  （`check` / `claim` / `add`）标明失败环节。仅完成服务端入库与添加，抓包里网页随后调起宿主 QQ
   的本地 `setup` 资源安装不在 HTTP 层，WeqBot 不包含这一段。
 
 凭据使用 `vip.qq.com` 域（`p_skey` 计算 `g_tk`）。OneBot 侧对应 action

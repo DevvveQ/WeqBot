@@ -20,12 +20,7 @@
 
 import { getDefaultAndroidIdentity } from './client-identity';
 import { computeBkn, cookieHeader, WebAuthError, type WebCredential } from './credential';
-import {
-  WEB_READ_RETRY,
-  WebRequestError,
-  webRequestJson,
-  type WebRetryPolicy,
-} from './http';
+import { WEB_READ_RETRY, WebRequestError, webRequestJson, type WebRetryPolicy } from './http';
 
 const HOST = 'https://zb.vip.qq.com';
 const REFERER = `${HOST}/hybrid/emoticonmall/home?_wwv=128`;
@@ -100,6 +95,9 @@ async function requestEmojiMall(
     Accept: 'application/json, text/plain, */*',
     'User-Agent': identity.webviewUa,
     Referer: REFERER,
+    // 手 Q WebView 为 hybrid 网关注入的路由头；缺少时 `/proxy/domain/...` 会返回 404。
+    'qname-service': '390593:65536',
+    'qname-space': 'Production',
   };
   if (init.method === 'POST') {
     headers['Content-Type'] = 'application/json';
@@ -150,10 +148,7 @@ export interface EmojiMallItem {
   limitFree: boolean;
 }
 
-function normalizeEmojiMallItem(
-  appId: number,
-  raw: Record<string, unknown>,
-): EmojiMallItem | null {
+function normalizeEmojiMallItem(appId: number, raw: Record<string, unknown>): EmojiMallItem | null {
   const itemId = numberValue(raw.itemId ?? raw.itemid, 0);
   if (itemId <= 0) return null;
   const extra = record(raw.extrainfo) ?? {};
@@ -258,19 +253,17 @@ async function checkEmojiMallItem(cred: WebCredential, itemId: number): Promise<
       friendUin: 0,
     },
   });
-  const response = await requestEmojiMall(
-    cred,
-    `/hybrid/emoticonmall/trpc?g_tk=${gtk(cred)}`,
-    { method: 'POST', body, retry: WEB_READ_RETRY },
-  );
+  const response = await requestEmojiMall(cred, `/hybrid/emoticonmall/trpc?g_tk=${gtk(cred)}`, {
+    method: 'POST',
+    body,
+    retry: WEB_READ_RETRY,
+  });
   const outer = record(response);
   if (!outer) throw new Error('表情商城校验响应格式异常');
   const retCode = numberValue(outer.retCode ?? outer.ret, 0);
   if (retCode !== 0) {
     const message =
-      stringValue(record(outer.error)?.message) ||
-      stringValue(outer.msg) ||
-      '表情商城校验失败';
+      stringValue(record(outer.error)?.message) || stringValue(outer.msg) || '表情商城校验失败';
     if (AUTH_CODES.has(retCode)) {
       throw new WebAuthError(`表情商城校验登录态失效：${message}`, retCode);
     }
@@ -315,9 +308,10 @@ async function claimEmojiMallPack(
   const outer = requireOuterOk(response, '领取表情商城商品');
   const rsp = record(record(outer.data)?.rsp);
   if (!rsp) throw new Error('领取表情商城商品响应缺少 rsp');
+  const extraAid = record(rsp.extraAid) ?? {};
   return {
     ret: numberValue(rsp.ret, 0),
-    message: stringValue(rsp.errmsg),
+    message: stringValue(rsp.errmsg) || stringValue(rsp.msg) || stringValue(extraAid.errMsg) || '',
     url: stringValue(rsp.url),
   };
 }
@@ -394,6 +388,24 @@ async function requestAddEmojiPack(
   };
 }
 
+/** 表情包当前是否因付费 / 会员权益不可直接领取；返回给调用方的明确原因。 */
+function mallTabBlockedReason(tab: EmojiMallPackTabInfo): string {
+  switch (tab.feeType) {
+    case 2:
+      return '付费表情包，请在手机 QQ 表情商城购买后添加';
+    case 4:
+      return 'VIP 专属表情包，请在手机 QQ 开通 VIP 后添加';
+    case 5:
+      return 'SVIP 专属表情包，请在手机 QQ 开通 SVIP 后添加';
+    default:
+      break;
+  }
+  if (tab.price > 0) {
+    return `付费表情包（${tab.price}），请在手机 QQ 表情商城购买后添加`;
+  }
+  return '';
+}
+
 export interface AddEmojiMallPackOptions {
   /** 表情包 id（`itemId` / `tabId`）。 */
   itemId: number;
@@ -409,21 +421,22 @@ export interface AddEmojiMallPackResult {
   /** `bq_add` 的 `ret === 0` 才算成功。 */
   ok: boolean;
   itemId: number;
-  /** 业务失败发生在哪一步；成功时不带。 */
-  stage?: 'claim' | 'add';
+  /** 业务失败发生在哪一步；成功时不带。`check` = 领取前的商品状态校验。 */
+  stage?: 'check' | 'claim' | 'add';
   ret: number;
   message: string;
   url: string;
-  /** 走完 `uniSet` 且拿到 `getBqTabInfo` 时带回状态，便于调用方判断免费 / 付费。 */
+  /** 已读取到的表情包状态，便于调用方判断免费 / 付费。 */
   tabInfo?: EmojiMallPackTabInfo;
 }
 
 /**
  * 把表情商城表情包添加到当前账号的表情面板。
  *
- * 按抓包顺序执行：`CheckUniItem`（读）→ `uniSet`（写，领取 / 入库）→
- * `getBqTabInfo`（读）→ `bq_add`（写，添加到表情面板）。
- * 写请求不做网络重试；`uniSet` / `bq_add` 返回的业务失败不抛异常，而是用
+ * 顺序：`CheckUniItem`（读）→ `getBqTabInfo`（读，先判定付费 / 会员门槛）→
+ * `uniSet`（写，领取 / 入库）→ `bq_add`（写，添加到表情面板）。
+ * 付费 / VIP / SVIP 表情包在写请求前直接返回明确原因，不再白跑 `uniSet`；
+ * 写请求不做网络重试。`uniSet` / `bq_add` 返回的业务失败不抛异常，而是用
  * `{ ok: false, stage, ret, message }` 返回，调用方可据 `stage` 区分环节。
  */
 export async function addEmojiMallPack(
@@ -431,14 +444,25 @@ export async function addEmojiMallPack(
   options: AddEmojiMallPackOptions,
 ): Promise<AddEmojiMallPackResult> {
   const itemId = requirePositiveInt(options.itemId, 'itemId');
-  const platformId = requirePositiveInt(
-    options.platformId ?? ANDROID_PLATFORM_ID,
-    'platformId',
-  );
+  const platformId = requirePositiveInt(options.platformId ?? ANDROID_PLATFORM_ID, 'platformId');
   const formId = requirePositiveInt(options.formId ?? DEFAULT_FORM_ID, 'formId');
   const beforeSend = options.beforeSend;
 
   await checkEmojiMallItem(cred, itemId);
+
+  const tabInfo = await fetchEmojiMallPackTabInfo(cred, itemId, platformId);
+  const blocked = mallTabBlockedReason(tabInfo);
+  if (blocked) {
+    return {
+      ok: false,
+      itemId,
+      stage: 'check',
+      ret: 0,
+      message: blocked,
+      url: tabInfo.url,
+      tabInfo,
+    };
+  }
 
   const claim = await claimEmojiMallPack(cred, itemId, beforeSend);
   if (claim.ret !== 0) {
@@ -447,12 +471,12 @@ export async function addEmojiMallPack(
       itemId,
       stage: 'claim',
       ret: claim.ret,
-      message: claim.message || '领取表情商城商品失败',
+      message: claim.message || `领取表情商城商品失败（错误码 ${claim.ret}）`,
       url: claim.url,
+      tabInfo,
     };
   }
 
-  const tabInfo = await fetchEmojiMallPackTabInfo(cred, itemId, platformId);
   const added = await requestAddEmojiPack(cred, itemId, platformId, formId, beforeSend);
   if (added.ret !== 0) {
     return {
@@ -460,7 +484,7 @@ export async function addEmojiMallPack(
       itemId,
       stage: 'add',
       ret: added.ret,
-      message: added.message || '添加表情包失败',
+      message: added.message || `添加表情包失败（错误码 ${added.ret}）`,
       url: added.url,
       tabInfo,
     };

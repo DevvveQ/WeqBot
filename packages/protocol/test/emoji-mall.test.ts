@@ -140,13 +140,18 @@ test('getBatchItemList 请求形状与抓包一致，并归一化商品字段', 
 
   assert.equal(calls.length, 1);
   const url = new URL(calls[0]!.url);
-  assert.equal(url.origin + url.pathname, 'https://zb.vip.qq.com/srf/QC_MallChiefServer_MallChiefObj/getBatchItemList');
+  assert.equal(
+    url.origin + url.pathname,
+    'https://zb.vip.qq.com/srf/QC_MallChiefServer_MallChiefObj/getBatchItemList',
+  );
   assert.equal(url.searchParams.get('g_tk'), String(computeBkn('synthetic-pskey')));
   assert.equal(calls[0]!.init?.method, 'POST');
   const headers = calls[0]!.init?.headers as Record<string, string>;
   assert.equal(headers['Content-Type'], 'application/json');
   assert.equal(headers['User-Agent'], getDefaultAndroidIdentity().webviewUa);
   assert.match(headers.Cookie ?? headers.cookie ?? '', /p_skey=synthetic-pskey/);
+  assert.equal(headers['qname-service'], '390593:65536');
+  assert.equal(headers['qname-space'], 'Production');
   assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
     mapAppItem: { '1': [250222, 999999] },
   });
@@ -179,8 +184,8 @@ test('getBatchItemList 外层登录态失效抛 WebAuthError', async () => {
   );
 });
 
-test('添加表情包按抓包顺序执行四步，并带回 tab 状态', async () => {
-  const calls = transport([CHECK_RESPONSE, CLAIM_RESPONSE, TAB_INFO_RESPONSE, ADD_RESPONSE]);
+test('添加表情包先校验状态再执行领取与添加，并带回 tab 状态', async () => {
+  const calls = transport([CHECK_RESPONSE, TAB_INFO_RESPONSE, CLAIM_RESPONSE, ADD_RESPONSE]);
   let writeAudits = 0;
   const result = await addEmojiMallPack(cred, {
     itemId: 250222,
@@ -208,12 +213,27 @@ test('添加表情包按抓包顺序执行四步，并带回 tab 状态', async 
     },
   });
 
-  // 2) uniSet 领取（写）
-  const claimUrl = new URL(calls[1]!.url);
+  // 2) getBqTabInfo（只读）
+  const tabUrl = new URL(calls[1]!.url);
+  assert.equal(
+    tabUrl.pathname,
+    '/hybrid/emoticonmall/proxy/domain/g.vip.qq.com/emoji/getBqTabInfo',
+  );
+  assert.equal(calls[1]!.init?.method, 'GET');
+  assert.deepEqual(Object.fromEntries(tabUrl.searchParams), {
+    tabId: '250222',
+    uin: '10001',
+    version: identity.qqVersion,
+    platformId: '2',
+    g_tk: bkn,
+  });
+
+  // 3) uniSet 领取（写）
+  const claimUrl = new URL(calls[2]!.url);
   assert.equal(claimUrl.pathname, '/srf/QC_UniBusinessLogicServer_UniBusinessLogicObj/uniSet');
   assert.equal(claimUrl.searchParams.get('g_tk'), bkn);
-  assert.equal(calls[1]!.init?.method, 'POST');
-  assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), {
+  assert.equal(calls[2]!.init?.method, 'POST');
+  assert.deepEqual(JSON.parse(String(calls[2]!.init?.body)), {
     stLogin: {
       iKeyType: 1,
       iOpplat: 2,
@@ -224,18 +244,6 @@ test('添加表情包按抓包顺序执行四步，并带回 tab 状态', async 
     stUniBusinessItem: { appid: 1, itemid: 250222, hashid: '' },
     stFont: { isWithTheme: 0, forbidThemeFont: 0 },
     stBubble: { deltype: 0 },
-  });
-
-  // 3) getBqTabInfo（只读）
-  const tabUrl = new URL(calls[2]!.url);
-  assert.equal(tabUrl.pathname, '/hybrid/emoticonmall/proxy/domain/g.vip.qq.com/emoji/getBqTabInfo');
-  assert.equal(calls[2]!.init?.method, 'GET');
-  assert.deepEqual(Object.fromEntries(tabUrl.searchParams), {
-    tabId: '250222',
-    uin: '10001',
-    version: identity.qqVersion,
-    platformId: '2',
-    g_tk: bkn,
   });
 
   // 4) bq_add（写）
@@ -274,30 +282,68 @@ test('添加表情包按抓包顺序执行四步，并带回 tab 状态', async 
   });
 });
 
-test('uniSet 业务失败时不继续 getBqTabInfo / bq_add，返回 claim 阶段失败', async () => {
+test('付费表情包在写请求前直接返回明确原因，不调用 uniSet / bq_add', async () => {
   const calls = transport([
     CHECK_RESPONSE,
     {
-      data: { rsp: { ret: 1201, errmsg: '商品不可领取', url: '', itemlist: [] } },
+      ...TAB_INFO_RESPONSE,
+      data: {
+        ...TAB_INFO_RESPONSE.data,
+        feeType: 2,
+        msg: '',
+        usable: 2002,
+      },
+    },
+  ]);
+  let writeAudits = 0;
+  const result = await addEmojiMallPack(cred, {
+    itemId: 208714,
+    beforeSend: () => {
+      writeAudits += 1;
+    },
+  });
+
+  assert.equal(calls.length, 2);
+  assert.equal(writeAudits, 0);
+  assert.equal(result.ok, false);
+  assert.equal(result.stage, 'check');
+  assert.match(result.message, /付费/);
+  assert.equal(result.tabInfo?.feeType, 2);
+});
+
+test('uniSet 业务失败时不继续 bq_add，返回 claim 阶段失败', async () => {
+  const calls = transport([
+    CHECK_RESPONSE,
+    TAB_INFO_RESPONSE,
+    {
+      data: {
+        rsp: {
+          ret: 1201,
+          errmsg: '',
+          url: '',
+          itemlist: [],
+          extraAid: { errMsg: '商品不可领取' },
+        },
+      },
       ret: 0,
       msg: '',
     },
   ]);
   const result = await addEmojiMallPack(cred, { itemId: 250222 });
 
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(result.ok, false);
   assert.equal(result.stage, 'claim');
   assert.equal(result.ret, 1201);
   assert.equal(result.message, '商品不可领取');
-  assert.equal(result.tabInfo, undefined);
+  assert.equal(result.tabInfo?.feeType, 1);
 });
 
 test('bq_add 业务失败返回 add 阶段失败并保留 tabInfo', async () => {
   const calls = transport([
     CHECK_RESPONSE,
-    CLAIM_RESPONSE,
     TAB_INFO_RESPONSE,
+    CLAIM_RESPONSE,
     { data: { url: '' }, msg: '需要购买', ret: 1001 },
   ]);
   const result = await addEmojiMallPack(cred, { itemId: 250222 });
@@ -318,14 +364,15 @@ test('uniSet 网络失败只发一次，不重放写请求', async () => {
       assert.match(url, /\/hybrid\/emoticonmall\/trpc/);
       return new Response(JSON.stringify(CHECK_RESPONSE));
     }
+    if (calls === 2) {
+      assert.match(url, /\/emoji\/getBqTabInfo/);
+      return new Response(JSON.stringify(TAB_INFO_RESPONSE));
+    }
     throw new Error('synthetic timeout');
   }) as typeof fetch;
 
-  await assert.rejects(
-    () => addEmojiMallPack(cred, { itemId: 250222 }),
-    /网络请求失败|timeout/,
-  );
-  assert.equal(calls, 2);
+  await assert.rejects(() => addEmojiMallPack(cred, { itemId: 250222 }), /网络请求失败|timeout/);
+  assert.equal(calls, 3);
 });
 
 test('参数校验拒绝非法 itemId / 空 itemIds', async () => {
