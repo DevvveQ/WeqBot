@@ -26,6 +26,9 @@ export const GROUP_LUCKY_WORD_IMAGE_PREFIX = 'https://tianquan.gtimg.cn/groupluc
 /** 当前账号不是群主或管理员，无法操作群幸运字符时展示的提示。 */
 export const GROUP_LUCKY_WORD_PERMISSION_MESSAGE = '仅群主或管理员可以操作群幸运字符。';
 
+/** 账号在群内被禁言时抽取幸运字符的提示。 */
+export const GROUP_LUCKY_WORD_SHUTUP_MESSAGE = '禁言期间无法抽取';
+
 /** 群人数档位对应的点亮规则。 */
 export interface GroupLuckyWordLightUpConfig {
   /** 该档位最小群成员数（含）。 */
@@ -186,7 +189,7 @@ export class GroupLuckyWordError extends Error {
   constructor(
     message: string,
     readonly retcode?: number,
-    readonly kind?: 'daily-limit' | 'permission',
+    readonly kind?: 'daily-limit' | 'permission' | 'shutup',
   ) {
     super(message);
     this.name = 'GroupLuckyWordError';
@@ -203,6 +206,11 @@ function isPermissionMessage(message: string): boolean {
   return /user\s+auth\s+unpass/i.test(message);
 }
 
+/** 账号在群内被禁言时，QQ 抽字符返回 `in shutup time`。 */
+function isShutupMessage(message: string): boolean {
+  return /in\s+shutup\s+time/i.test(message);
+}
+
 function ensureOk(ret: RawCallResult, action: string): void {
   const code = ret.retcode ?? 0;
   if (code === 0) return;
@@ -211,15 +219,19 @@ function ensureOk(ret: RawCallResult, action: string): void {
     ? 'daily-limit'
     : isPermissionMessage(message)
       ? 'permission'
-      : undefined;
+      : isShutupMessage(message)
+        ? 'shutup'
+        : undefined;
   const detail =
     kind === 'daily-limit'
       ? LUCKY_WORD_DAILY_LIMIT_MESSAGE
       : kind === 'permission'
         ? GROUP_LUCKY_WORD_PERMISSION_MESSAGE
-        : message
-          ? `${action}失败：${message}`
-          : `${action}失败（返回码 ${code}）`;
+        : kind === 'shutup'
+          ? GROUP_LUCKY_WORD_SHUTUP_MESSAGE
+          : message
+            ? `${action}失败：${message}`
+            : `${action}失败（返回码 ${code}）`;
   if (authRetcode(code)) throw new WebAuthError(detail, code);
   throw new GroupLuckyWordError(detail, code, kind);
 }

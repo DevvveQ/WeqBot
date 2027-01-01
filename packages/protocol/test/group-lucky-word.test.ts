@@ -274,6 +274,17 @@ test('equip / draw / setting 遇到 user auth unpass 统一抛 GroupLuckyWordErr
   assert.equal(await equipGroupLuckyWord(cred, '839351743', '23'), undefined);
 });
 
+test('禁言期间抽取抛 GroupLuckyWordError(shutup) 并展示可读提示', async () => {
+  transport([{ retcode: 100, msg: 'in shutup time' }]);
+  await assert.rejects(
+    () => drawGroupLuckyWord(cred, '839351743'),
+    (error: unknown) =>
+      error instanceof GroupLuckyWordError &&
+      error.kind === 'shutup' &&
+      error.message === '禁言期间无法抽取',
+  );
+});
+
 test('抽取失败不重放（写操作只发一次）', async () => {
   let attempts = 0;
   globalThis.fetch = (async () => {
