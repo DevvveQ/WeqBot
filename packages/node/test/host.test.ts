@@ -113,6 +113,120 @@ test('发布清单原始字节签名、平台摘要、pin 与文件篡改校验'
   }
 });
 
+test('本地开发构建在非固定宿主下跳过旧 releaseProof 与 pinned.json，但固定宿主/打包态及篡改仍拒绝', () => {
+  const root = mkdtempSync(join(tmpdir(), 'weqbot-host-localdev-'));
+  try {
+    const platform = 'darwin';
+    const arch = 'arm64';
+    const nativeRoot = join(root, 'native');
+    const platformDir = join(nativeRoot, platform, arch);
+    mkdirSync(platformDir, { recursive: true });
+    const addon = join(platformDir, 'nt_helper.node');
+    const bytes = fakeBinary(platform);
+    writeFileSync(addon, bytes);
+    const localSha = createHash('sha256').update(bytes).digest('hex');
+
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const { x, y } = publicKey.export({ format: 'jwk' });
+    const pub = ECDH.convertKey(
+      Buffer.concat([Buffer.from([4]), Buffer.from(x!, 'base64url'), Buffer.from(y!, 'base64url')]),
+      'prime256v1',
+      undefined,
+      undefined,
+      'compressed',
+    ) as Buffer;
+    const pubHex = pub.toString('hex');
+    const staleReleaseSha = '1'.repeat(64);
+    const raw = Buffer.from(
+      JSON.stringify({
+        tag: 'nt-helper-stale',
+        commit: 'b'.repeat(40),
+        platforms: { 'darwin-arm64': { sha256: staleReleaseSha } },
+      }),
+    );
+    const signature = sign('sha256', Buffer.concat([Buffer.from('NBP-MANIFEST-SIG-V1:'), raw]), {
+      key: privateKey,
+      dsaEncoding: 'ieee-p1363',
+    });
+
+    // pinned.json 指向另一个发布版，.installed.json 同时带有本地构建记录与残留的旧 releaseProof
+    writeFileSync(
+      join(nativeRoot, 'pinned.json'),
+      JSON.stringify({
+        manifestSha256: '2'.repeat(64),
+        platforms: { 'darwin-arm64': { sha256: '3'.repeat(64) } },
+      }),
+    );
+    writeFileSync(
+      join(nativeRoot, '.installed.json'),
+      JSON.stringify({
+        tag: 'nt-helper-stale',
+        commit: 'b'.repeat(40),
+        files: [{ path: 'native/darwin/arm64/nt_helper.node', sha256: localSha }],
+        releaseProof: {
+          manifest: raw.toString('base64'),
+          signature: `nbp-manifest-sig-v1:${pubHex}:${signature.toString('hex')}`,
+        },
+        localBuild: { isDev: true, platform: 'darwin-arm64' },
+      }),
+    );
+
+    // 非固定宿主、非打包开发态允许匹配的本地构建
+    assert.deepEqual(
+      verifyAddonBeforeRequire(addon, nativeRoot, {
+        platform,
+        arch,
+        expectedPubkeyHex: pubHex,
+        requireReleaseProof: false,
+        packaged: false,
+      }),
+      { sealActive: false },
+    );
+
+    // 固定宿主或打包态仍然忽略 localBuild 并拒绝
+    assert.throws(
+      () =>
+        verifyAddonBeforeRequire(addon, nativeRoot, {
+          platform,
+          arch,
+          expectedPubkeyHex: pubHex,
+          requireReleaseProof: true,
+          packaged: true,
+        }),
+      /Install receipt conflicts with release manifest/,
+    );
+    assert.throws(
+      () =>
+        verifyAddonBeforeRequire(addon, nativeRoot, {
+          platform,
+          arch,
+          expectedPubkeyHex: pubHex,
+          requireReleaseProof: false,
+          packaged: true,
+        }),
+      /Install receipt conflicts with release manifest/,
+    );
+
+    // 篡改本地构建产物 1 字节依然被拒绝
+    const tampered = Buffer.from(bytes);
+    tampered[400] = (tampered[400] ?? 0) ^ 0xff;
+    writeFileSync(addon, tampered);
+    assert.throws(
+      () =>
+        verifyAddonBeforeRequire(addon, nativeRoot, {
+          platform,
+          arch,
+          expectedPubkeyHex: pubHex,
+          requireReleaseProof: false,
+          packaged: false,
+        }),
+      /SHA-256 mismatch/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('进程内握手、失败回退与认证后角色能力校验', () => {
   const nonce = randomBytes(32);
   let issued: Buffer | undefined;

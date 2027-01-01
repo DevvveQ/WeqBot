@@ -331,7 +331,8 @@ function nativeProof(
   arch: string,
   pubkey: string,
   requireReleaseProof: boolean,
-): { sha256: string; manifestSha?: string } | undefined {
+  allowLocalDev: boolean,
+): { sha256: string; manifestSha?: string; localDev?: boolean } | undefined {
   const markerPath = join(nativeRoot, '.installed.json');
   if (!existsSync(markerPath)) {
     if (requireReleaseProof)
@@ -360,6 +361,17 @@ function nativeProof(
     throw new Error(
       'nt_helper initialization failed: [-201] Install receipt does not cover native file',
     );
+  // 非固定宿主、非打包开发态允许 WeQ 的本地 weq-dev 构建（即便 .installed.json 残留了旧 releaseProof）。
+  if (
+    allowLocalDev &&
+    marker.localBuild?.isDev === true &&
+    marker.localBuild.platform === `${platform}-${arch}`
+  ) {
+    const sha = entries[0]?.sha256;
+    if (typeof sha === 'string' && /^[a-f0-9]{64}$/i.test(sha))
+      return { sha256: sha.toLowerCase(), localDev: true };
+    throw new Error('nt_helper initialization failed: [-201] Invalid install receipt');
+  }
   if (marker.releaseProof !== undefined) {
     const proof = marker.releaseProof;
     if (typeof proof?.manifest !== 'string' || typeof proof?.signature !== 'string')
@@ -397,11 +409,6 @@ function nativeProof(
     throw new Error(
       'nt_helper initialization failed: [-201] Missing signed release manifest proof',
     );
-  if (marker.localBuild?.isDev === true && marker.localBuild.platform === `${platform}-${arch}`) {
-    const sha = entries[0]?.sha256;
-    if (typeof sha === 'string' && /^[a-f0-9]{64}$/i.test(sha))
-      return { sha256: sha.toLowerCase() };
-  }
   // 旧版开发布局（pnpm native:fetch 未写 releaseProof 时）仅在非固定宿主下允许。
   const sha = entries[0]?.sha256;
   if (typeof sha === 'string' && /^[a-f0-9]{64}$/i.test(sha)) return { sha256: sha.toLowerCase() };
@@ -469,16 +476,22 @@ export function verifyAddonBeforeRequire(
   }
 
   const hasMarker = existsSync(join(nativeRoot, '.installed.json'));
+  const allowLocalDev = !opts.requireReleaseProof && opts.packaged !== true;
   const proof = nativeProof(
     nativeRoot,
     platform,
     arch,
     pubkeyHex,
     opts.requireReleaseProof === true,
+    allowLocalDev,
   );
-  const pinManifestSha = readNativePinManifestSha(join(nativeRoot, 'pinned.json'));
+  const pinManifestSha = proof?.localDev
+    ? undefined
+    : readNativePinManifestSha(join(nativeRoot, 'pinned.json'));
   // pinned.json 可能没有 platforms（旧开发锚），但一旦带了摘要就必须与发布清单一致。
-  const pinSha = readPinnedSha256(join(nativeRoot, 'pinned.json'), platform, arch);
+  const pinSha = proof?.localDev
+    ? undefined
+    : readPinnedSha256(join(nativeRoot, 'pinned.json'), platform, arch);
   if (proof?.manifestSha && pinManifestSha && proof.manifestSha !== pinManifestSha) {
     throw new Error('nt_helper initialization failed: [-201] Native pin manifest digest mismatch');
   }
@@ -491,7 +504,7 @@ export function verifyAddonBeforeRequire(
     throw new Error('nt_helper initialization failed: [-201] Missing pinned platform digest');
   }
   // 源码开发用 `--from-file` 安装的本地构建不写 marker；非固定宿主允许其走 native 本地/租约授权。
-  const devWithoutReceipt = !hasMarker && !opts.requireReleaseProof && opts.packaged !== true;
+  const devWithoutReceipt = !hasMarker && allowLocalDev;
   const expected = devWithoutReceipt ? undefined : (proof?.sha256 ?? pinSha);
   const skipWholeFileShaForSignedMacSeal =
     opts.packaged === true && platform === 'darwin' && sealVerdict.active && sealVerdict.valid;
