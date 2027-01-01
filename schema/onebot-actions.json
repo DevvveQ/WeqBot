@@ -2,9 +2,9 @@
   "version": 1,
   "generatedFrom": "packages/onebot/src/actions",
   "totals": {
-    "actions": 218,
+    "actions": 220,
     "groups": 14,
-    "withParams": 198
+    "withParams": 200
   },
   "deniedActions": [
     "send_redbag",
@@ -7043,6 +7043,70 @@
             "gift_price",
             "svip_discount",
             "to_uin"
+          ],
+          "denied": false,
+          "capability": {
+            "mode": "predicate"
+          },
+          "write": false
+        },
+        {
+          "name": "get_emoji_mall_items",
+          "summary": "批量查询表情商城表情包信息",
+          "description": "批量查询表情商城表情包信息（getBatchItemList），返回名称、预览图、价格及上下架状态等。",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "item_ids": {
+                "type": "array",
+                "description": "表情商城表情包 id 列表",
+                "minItems": 1,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "required": [
+              "item_ids"
+            ],
+            "additionalProperties": true
+          },
+          "params": [
+            "item_ids"
+          ],
+          "required": [
+            "item_ids"
+          ],
+          "denied": false,
+          "capability": {
+            "mode": "predicate"
+          },
+          "write": false
+        },
+        {
+          "name": "add_emoji_mall_pack",
+          "summary": "添加表情商城表情包到账号表情面板",
+          "description": "添加表情商城表情包到当前账号的表情面板（免费包）。按抓包顺序执行 CheckUniItem → uniSet 领取 → getBqTabInfo → bq_add；写操作不重试，业务失败以返回结果中的 ok / stage / ret / message 表示。仅完成服务端入库与添加，不会触发宿主 QQ 的本地表情资源安装。",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "item_id": {
+                "type": "integer",
+                "description": "表情商城表情包 id",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "item_id"
+            ],
+            "additionalProperties": true
+          },
+          "params": [
+            "item_id"
+          ],
+          "required": [
+            "item_id"
           ],
           "denied": false,
           "capability": {

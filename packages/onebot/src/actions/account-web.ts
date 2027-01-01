@@ -18,6 +18,22 @@ import {
 } from '../action-registry';
 import type { JsonObject } from '../types';
 
+/** 非空正整数数组。 */
+function requiredPositiveIntArray(raw: JsonObject, key: string): number[] {
+  const value = raw[key];
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new ParamError(`${key} 必须是非空正整数数组`);
+  }
+  const out: number[] = [];
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isSafeInteger(item) || item <= 0) {
+      throw new ParamError(`${key} 必须是非空正整数数组`);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
 /** 可选「目标 uin」：不给就是自己（与 qzone 其余 action 同一口径）。 */
 function optionalTarget(raw: JsonObject): number | undefined {
   const value = raw.target_uin ?? raw.user_id;
@@ -250,5 +266,31 @@ export const ACCOUNT_WEB_ACTIONS = [
       run: async (params, ctx) => ctx.backend.accountWeb!.sendGift!(params),
     },
     { available: (backend) => typeof backend.accountWeb?.sendGift === 'function' },
+  ),
+
+  // ── 表情商城（zb.vip.qq.com/hybrid/emoticonmall）──
+  //
+  // `add_emoji_mall_pack` 是写操作：`uniSet` 领取 + `bq_add` 加进表情面板，两层都
+  // 不网络重试；业务失败按返回值透出（不抛异常）。网页随后调起宿主 QQ 的本地
+  // 表情安装不在 HTTP 层，这里只完成服务端入库与添加。
+
+  defineAction(
+    {
+      name: 'get_emoji_mall_items',
+      summary: '批量查询表情商城表情包信息',
+      parse: (raw) => ({ itemIds: requiredPositiveIntArray(raw, 'item_ids') }),
+      run: async ({ itemIds }, ctx) => ctx.backend.accountWeb!.getEmojiMallItems!(itemIds),
+    },
+    { available: (backend) => typeof backend.accountWeb?.getEmojiMallItems === 'function' },
+  ),
+
+  defineAction(
+    {
+      name: 'add_emoji_mall_pack',
+      summary: '添加表情商城表情包到账号表情面板',
+      parse: (raw) => ({ itemId: requiredPositiveInt(raw, 'item_id') }),
+      run: async ({ itemId }, ctx) => ctx.backend.accountWeb!.addEmojiMallPack!(itemId),
+    },
+    { available: (backend) => typeof backend.accountWeb?.addEmojiMallPack === 'function' },
   ),
 ];

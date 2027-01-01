@@ -60,6 +60,7 @@ export * from './group-signin';
 
 export * from './dress-kind';
 export * from './dress-mall';
+export * from './emoji-mall';
 export * from './friend-dress';
 export * from './friend-mutualmark';
 export * from './gift-mall-exec';

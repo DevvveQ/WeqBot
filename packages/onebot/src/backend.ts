@@ -984,6 +984,11 @@ export interface AccountWebBackend {
     needAnonymous?: boolean;
     buyNum?: number;
   }) => Promise<unknown>;
+  // ── 表情商城（zb.vip.qq.com/hybrid/emoticonmall）──
+  /** 批量查询表情商城表情包信息（`getBatchItemList`）。 */
+  getEmojiMallItems?: (itemIds: number[]) => Promise<unknown[]>;
+  /** 添加表情商城表情包到账号表情面板（写：`uniSet` + `bq_add`，不重试）。 */
+  addEmojiMallPack?: (itemId: number) => Promise<unknown>;
 }
 
 /** 群策略 / @全体剩余次数（标签需要 groupClass，等真机核对后再加）。 */

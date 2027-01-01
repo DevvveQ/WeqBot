@@ -1340,6 +1340,31 @@ export const ACTION_METADATA: Record<string, ActionMetadata> = {
       ['gift_id', 'gift_price', 'svip_discount', 'to_uin'],
     ),
   },
+  get_emoji_mall_items: {
+    description:
+      '批量查询表情商城表情包信息（getBatchItemList），返回名称、预览图、价格及上下架状态等。',
+    inputSchema: input(
+      {
+        item_ids: {
+          type: 'array',
+          description: '表情商城表情包 id 列表',
+          minItems: 1,
+          items: { type: 'integer', minimum: 1 },
+        },
+      },
+      ['item_ids'],
+    ),
+  },
+  add_emoji_mall_pack: {
+    description:
+      '添加表情商城表情包到当前账号的表情面板（免费包）。按抓包顺序执行 CheckUniItem → uniSet 领取 → getBqTabInfo → bq_add；写操作不重试，业务失败以返回结果中的 ok / stage / ret / message 表示。仅完成服务端入库与添加，不会触发宿主 QQ 的本地表情资源安装。',
+    inputSchema: input(
+      {
+        item_id: int('表情商城表情包 id', { minimum: 1 }),
+      },
+      ['item_id'],
+    ),
+  },
 
   // ─────────────────────────── 收藏 ───────────────────────────
   get_collection_list: {

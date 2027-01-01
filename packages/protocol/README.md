@@ -24,6 +24,22 @@
 `{ code, currentSkinId, extra, skins }`；`skins` 复用皮肤字段，并额外带 `theme`、
 `validity`、`expiresAt`、`active`。
 
+## 表情商城
+
+`@weqbot/protocol/web` 提供表情商城（`zb.vip.qq.com/hybrid/emoticonmall`）的 web cgi：
+
+- `getEmojiMallItems(cred, itemIds)`：调用 `getBatchItemList` 批量查询表情包详情，
+  返回归一化后的 `EmojiMallItem[]`（`itemId`、`name`、`image`、`feeType`、`price`、
+  上下架与来源馆信息等）；缺失的条目直接跳过。
+- `addEmojiMallPack(cred, { itemId })`：按抓包顺序执行 `CheckUniItem` → `uniSet` 领取 →
+  `getBqTabInfo` → `bq_add` 添加到表情面板，返回 `{ ok, itemId, ret, message, url, tabInfo, stage? }`。
+  `uniSet` / `bq_add` 写请求不自动重试；业务失败不抛异常，用 `ok: false` 和 `stage`
+  （`claim` / `add`）标明失败环节。仅完成服务端入库与添加，抓包里网页随后调起宿主 QQ
+  的本地 `setup` 资源安装不在 HTTP 层，WeqBot 不包含这一段。
+
+凭据使用 `vip.qq.com` 域（`p_skey` 计算 `g_tk`）。OneBot 侧对应 action
+`get_emoji_mall_items`（`item_ids`）与 `add_emoji_mall_pack`（`item_id`，写操作）。
+
 ## QQ 频道
 
 `@weqbot/protocol/guild` 是 QQ 频道协议的入口，实现放在 [`src/guild`](src/guild)，与

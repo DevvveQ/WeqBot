@@ -118,9 +118,11 @@ import {
   GetFlashDownloadUrl,
   GetUnidirectionalFriendList,
   GroupTodo,
+  addEmojiMallPack,
   buildShareLocationElements,
   getBubbleResources,
   getDressRank,
+  getEmojiMallItems,
   getFontResource,
   getFriendDress,
   getFriendMutualMark,
@@ -2733,6 +2735,13 @@ function createGroupWebBackend(options: {
         });
         const cred = await source.forDomain(VIP);
         return submitGiftMallBuyItem(cred, request);
+      },
+      // 表情商城：查询可重试；添加是先 uniSet 领取再 bq_add，两次写都不重放。
+      getEmojiMallItems: (itemIds: number[]) =>
+        withRetry(source, VIP, (cred) => getEmojiMallItems(cred, itemIds)),
+      addEmojiMallPack: async (itemId: number) => {
+        const cred = await source.forDomain(VIP);
+        return addEmojiMallPack(cred, { itemId });
       },
     },
   };
