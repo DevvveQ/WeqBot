@@ -156,8 +156,10 @@ export interface SendReplyElement {
   /** 被引用消息的 64 位 messageId（写入 pbReserve.3，私聊为 (0x01000000 << 32) | random）。 */
   origMsgId?: bigint | string | number;
   origSenderUin?: number;
-  /** 原消息发送者 uid（写入 pbReserve.6）。 */
+  /** 原消息发送者 uid（写入 pbReserve.6；群聊回复含 @ 时也用于构造结构化占位 @）。 */
   origSenderUid?: string;
+  /** 原消息发送者显示名（仅用于群聊回复含 @ 时前置结构化占位 @ 的显示文本，不写入 replyElement）。 */
+  origSenderName?: string;
   /** 原消息接收者 uid（写入 pbReserve.7）。 */
   origReceiverUid?: string;
   origMsgTime?: number;
@@ -1128,14 +1130,58 @@ function buildFlashPhotoElemsFromPic(
 }
 
 /**
+ * 群聊「引用 + @」前置结构化占位（`subType=2, fromUin=0, atTargetUid=被回复者uid` + 单空格）。
+ *
+ * 官方 QQ 群聊引用在 `replyElement` 后会固定带这组占位，NTKernel / 收端会按约定剥离紧跟
+ * `replyElement` 后的第一个 `@` 与分隔空格；缺少它时，用户自己输入的 `@` 会被直接吞掉且服务端
+ * 可能不触发 `@` 提醒。仅在群聊引用与用户 `@` 同存时补齐，避免影响裸引用与纯文本引用。
+ */
+function buildReplyPlaceholderElems(element: SendReplyElement): Record<string, unknown>[] {
+  const uid = typeof element.origSenderUid === 'string' ? element.origSenderUid.trim() : '';
+  if (!uid || uid === 'all') return [];
+  const rawName = typeof element.origSenderName === 'string' ? element.origSenderName.trim() : '';
+  const cleanName = rawName.replace(/^@+/, '').trim();
+  const display =
+    cleanName ||
+    (typeof element.origSenderUin === 'number' &&
+    Number.isSafeInteger(element.origSenderUin) &&
+    element.origSenderUin > 0
+      ? String(element.origSenderUin)
+      : '');
+  return [
+    {
+      text: {
+        str: display ? `@${display}` : '@',
+        pbReserve: buildMentionReserve(2, 0, uid),
+      },
+    },
+    { text: { str: ' ' } },
+  ];
+}
+
+/**
  * 单个元素 → 一组 Elem proto 对象。
  *
- * 绝大多数元素是一对一；闪照是唯一的一对多（图片 + 兜底文本），所以打包入口都走
- * 这里而不是直接 {@link buildSendElem}。
+ * 绝大多数元素是一对一；闪照（图片 + 兜底文本）与群聊「引用 + @」的回复元素是一对多，
+ * 所以打包入口都走这里而不是直接 {@link buildSendElem}。
  */
-function buildSendElemList(element: SendElement, scene?: SendScene): Record<string, unknown>[] {
+function buildSendElemList(
+  element: SendElement,
+  scene?: SendScene,
+  includeReplyPlaceholder = false,
+): Record<string, unknown>[] {
   if (element.kind === 'flashPhoto') return buildFlashPhotoElems(element);
+  if (element.kind === 'reply' && scene === 'group' && includeReplyPlaceholder) {
+    return [buildReplyElem(element, scene), ...buildReplyPlaceholderElems(element)];
+  }
   return [buildSendElem(element, scene)];
+}
+
+function hasFollowingAtElement(elements: readonly SendElement[], index: number): boolean {
+  for (let i = index + 1; i < elements.length; i += 1) {
+    if (elements[i]?.kind === 'at') return true;
+  }
+  return false;
 }
 
 /**
@@ -1272,7 +1318,13 @@ export function buildSendElems(
   const dressElems = buildDressElems(options.dress, options.includeDefaultDress);
   return [
     ...dressElems,
-    ...elements.flatMap((element) => buildSendElemList(element, options.scene)),
+    ...elements.flatMap((element, index) =>
+      buildSendElemList(
+        element,
+        options.scene,
+        element.kind === 'reply' && hasFollowingAtElement(elements, index),
+      ),
+    ),
   ];
 }
 
@@ -1406,17 +1458,33 @@ export async function buildSendElemsWithMedia(
 
   const hasMedia = elements.some((element) => isSendUploadElement(element));
   if (!hasMedia) {
-    return [...dressElems, ...elements.flatMap((element) => buildSendElemList(element, ctx.scene))];
+    return [
+      ...dressElems,
+      ...elements.flatMap((element, index) =>
+        buildSendElemList(
+          element,
+          ctx.scene,
+          element.kind === 'reply' && hasFollowingAtElement(elements, index),
+        ),
+      ),
+    ];
   }
 
-  // 每个槽位是一组 elem：媒体元素上传后才填，闪照这种一对多元素直接占满自己的槽位。
+  // 每个槽位是一组 elem：媒体元素上传后才填，闪照与群聊引用占位这类一对多元素直接占满自己的槽位。
   const slots: (Record<string, unknown>[] | null)[] = [];
-  for (const element of elements) {
+  for (let index = 0; index < elements.length; index++) {
+    const element = elements[index]!;
     if (isSendUploadElement(element)) {
       assertUploadElement(element);
       slots.push(null);
     } else {
-      slots.push(buildSendElemList(element, ctx.scene));
+      slots.push(
+        buildSendElemList(
+          element,
+          ctx.scene,
+          element.kind === 'reply' && hasFollowingAtElement(elements, index),
+        ),
+      );
     }
   }
 

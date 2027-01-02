@@ -7,6 +7,7 @@ import {
   MARKDOWN_COMMON_PB,
   PIC_COMMON_PB,
   PUSH_MSG_BODY,
+  REPLY_PB_RESERVE,
   RESPONSE_HEAD,
   TEXT_PB_RESERVE,
   VIDEO_COMMON_PB,
@@ -275,6 +276,163 @@ test('单条无 fromUin 的 @ 不被误杀，紧邻同 uid 的重复 @ 正确去
     { kind: 'text', textContent: ' ' },
     { kind: 'at', textContent: '@sora', atTargetUid: 'u_target' },
     { kind: 'text', textContent: ' 你好' },
+  ]);
+});
+
+test('群聊引用剥离官方结构化占位 @ 与分隔空格，保留用户真实 @ 与 @全体成员', () => {
+  const replyElem = {
+    replyElement: {
+      origMsgSeq: [13223],
+      origSenderUin: 1541519346,
+      pbReserve: encode(REPLY_PB_RESERVE, { origSenderUid: 'u_orig' }),
+    },
+  };
+  const placeholder = encode(TEXT_PB_RESERVE, { subType: 2, atTargetUid: 'u_orig' });
+  const realAt = encode(TEXT_PB_RESERVE, {
+    subType: 2,
+    fromUin: 1541519346,
+    atTargetUid: 'u_orig',
+  });
+  const atAll = encode(TEXT_PB_RESERVE, { subType: 1, atTargetUid: 'all' });
+
+  // 官方 QQ 普通引用（无用户 @，且 replyElement 与占位 @ 之间隔着装扮元素）
+  const plainReply = decodeMessage(
+    wrapGroupBody([
+      replyElem,
+      { generalFlags: { widgetId: 0 } },
+      { bubble: { id: 0 } },
+      { text: { str: '@原作者', pbReserve: placeholder } },
+      { text: { str: ' ' } },
+      { text: { str: '只是一句回复' } },
+    ]),
+  );
+  assert.deepEqual(plainReply.elements, [
+    {
+      kind: 'reply',
+      origMsgSeq: 13223,
+      origClientSeq: 13223,
+      origSenderUin: 1541519346,
+      origSenderUid: 'u_orig',
+    },
+    { kind: 'text', textContent: '只是一句回复' },
+  ]);
+
+  // 官方 QQ 引用 + @原作者：去掉占位 @ 与单空格，保留真实 @ 与正文
+  const replyWithAt = decodeMessage(
+    wrapGroupBody([
+      replyElem,
+      { text: { str: '@原作者', pbReserve: placeholder } },
+      { text: { str: ' ' } },
+      { text: { str: '@原作者', pbReserve: realAt } },
+      { text: { str: ' kdl' } },
+    ]),
+  );
+  assert.deepEqual(replyWithAt.elements, [
+    {
+      kind: 'reply',
+      origMsgSeq: 13223,
+      origClientSeq: 13223,
+      origSenderUin: 1541519346,
+      origSenderUid: 'u_orig',
+    },
+    { kind: 'at', textContent: '@原作者', atTargetUid: 'u_orig' },
+    { kind: 'text', textContent: ' kdl' },
+  ]);
+
+  // 引用直接跟 @全体成员（subType=1）不被当成结构化占位剥离
+  const replyWithAll = decodeMessage(
+    wrapGroupBody([replyElem, { text: { str: '@全体成员', pbReserve: atAll } }]),
+  );
+  assert.deepEqual(replyWithAll.elements, [
+    {
+      kind: 'reply',
+      origMsgSeq: 13223,
+      origClientSeq: 13223,
+      origSenderUin: 1541519346,
+      origSenderUid: 'u_orig',
+    },
+    { kind: 'at', textContent: '@全体成员', atTargetUid: 'all' },
+  ]);
+
+  // 占位 @ 与单空格剥离后，紧随其后即便是不带 fromUin 的真实 @ 也不会被第二次误吞
+  const replyWithUidOnlyUserAt = decodeMessage(
+    wrapGroupBody([
+      replyElem,
+      { text: { str: '@原作者', pbReserve: placeholder } },
+      { text: { str: ' ' } },
+      { text: { str: '@原作者', pbReserve: placeholder } },
+      { text: { str: ' 你好' } },
+    ]),
+  );
+  assert.deepEqual(replyWithUidOnlyUserAt.elements, [
+    {
+      kind: 'reply',
+      origMsgSeq: 13223,
+      origClientSeq: 13223,
+      origSenderUin: 1541519346,
+      origSenderUid: 'u_orig',
+    },
+    { kind: 'at', textContent: '@原作者', atTargetUid: 'u_orig' },
+    { kind: 'text', textContent: ' 你好' },
+  ]);
+
+  // 占位 @ 后跟两个独立空格时，仅剥离第一个分隔空格
+  const replyWithTwoSpaces = decodeMessage(
+    wrapGroupBody([
+      replyElem,
+      { text: { str: '@原作者', pbReserve: placeholder } },
+      { text: { str: ' ' } },
+      { text: { str: ' ' } },
+      { text: { str: '正文' } },
+    ]),
+  );
+  assert.deepEqual(replyWithTwoSpaces.elements, [
+    {
+      kind: 'reply',
+      origMsgSeq: 13223,
+      origClientSeq: 13223,
+      origSenderUin: 1541519346,
+      origSenderUid: 'u_orig',
+    },
+    { kind: 'text', textContent: ' ' },
+    { kind: 'text', textContent: '正文' },
+  ]);
+
+  // 私聊不触发群聊占位 @ 剥离
+  const c2cReplyWithUidOnlyAt = decodeMessage(
+    wrapC2cBody([replyElem, { text: { str: '@对方', pbReserve: placeholder } }]),
+  );
+  assert.deepEqual(c2cReplyWithUidOnlyAt.elements, [
+    {
+      kind: 'reply',
+      origMsgSeq: 13223,
+      origClientSeq: 13223,
+      origSenderUin: 1541519346,
+      origSenderUid: 'u_orig',
+    },
+    { kind: 'at', textContent: '@对方', atTargetUid: 'u_orig' },
+  ]);
+
+  // 群聊 reply 缺少 origSenderUid 时：孤立无 fromUin 的真实 @ 不被误杀；带单空格+正文的官方占位仍可剥离
+  const replyNoUid = { replyElement: { origMsgSeq: [13223], origSenderUin: 1541519346 } };
+  const loneUidOnlyAt = decodeMessage(
+    wrapGroupBody([replyNoUid, { text: { str: '@某人', pbReserve: placeholder } }]),
+  );
+  assert.deepEqual(loneUidOnlyAt.elements, [
+    { kind: 'reply', origMsgSeq: 13223, origClientSeq: 13223, origSenderUin: 1541519346 },
+    { kind: 'at', textContent: '@某人', atTargetUid: 'u_orig' },
+  ]);
+  const officialNoUidReply = decodeMessage(
+    wrapGroupBody([
+      replyNoUid,
+      { text: { str: '@原作者', pbReserve: placeholder } },
+      { text: { str: ' ' } },
+      { text: { str: '正文' } },
+    ]),
+  );
+  assert.deepEqual(officialNoUidReply.elements, [
+    { kind: 'reply', origMsgSeq: 13223, origClientSeq: 13223, origSenderUin: 1541519346 },
+    { kind: 'text', textContent: '正文' },
   ]);
 });
 

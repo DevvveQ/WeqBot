@@ -59,17 +59,25 @@ function decodePackedFontId(stored: number): number {
 }
 
 /**
- * TEXT_ELEM.pbReserve（tag 12）里 @ 消息的目标 uin（field 4）/ uid（field 9）。
- * 只有 uid 没有 uin 的 @ 元素是服务端重复项（带 uin 的紧随其后），直接从源头丢弃。
+ * TEXT_ELEM.pbReserve（tag 12）里 @ 消息的类型（field 3）、目标 uin（field 4）/ uid（field 9）。
+ * 群聊引用后紧跟的 `subType=2, fromUin=0` 是结构化回复占位，其余同 uid 无 uin 项按重复项去重。
  */
 function atMarkerOf(
   pbReserve: unknown,
-): { uin: number; uid: string } | { uid: string } | undefined {
+): { uin?: number; uid: string; subType?: number } | undefined {
   if (!(pbReserve instanceof Uint8Array) || pbReserve.length === 0) return undefined;
   try {
-    const pb = decode(TEXT_PB_RESERVE, pbReserve) as { fromUin?: number; atTargetUid?: string };
+    const pb = decode(TEXT_PB_RESERVE, pbReserve) as {
+      subType?: number;
+      fromUin?: number;
+      atTargetUid?: string;
+    };
     if (!pb.atTargetUid) return undefined;
-    return pb.fromUin ? { uin: pb.fromUin, uid: pb.atTargetUid } : { uid: pb.atTargetUid };
+    return {
+      ...(pb.fromUin ? { uin: pb.fromUin } : {}),
+      uid: pb.atTargetUid,
+      ...(pb.subType !== undefined ? { subType: pb.subType } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -677,7 +685,7 @@ function liftReplyElem(src: Record<string, unknown>): Record<string, unknown> {
       }
     })
     .filter((el): el is Record<string, unknown> => el !== undefined);
-  const origElements = liftElemList(decodedOrigElems, null);
+  const origElements = liftElemList(decodedOrigElems, null, false);
   const out: Record<string, unknown> = { kind: 'reply' };
   if (seq !== undefined) {
     out.origMsgSeq = seq;
@@ -843,10 +851,29 @@ function liftElem(
   return { kind: 'unknown', elementType: 0, protocolTag };
 }
 
+function isElemMeta(elem: Record<string, unknown> | undefined): boolean {
+  return Boolean(elem && (elem.generalFlags || elem.bubble || elem.extraInfo));
+}
+
+/** 紧随当前占位 @ 之后存在独立单空格分隔符且后面仍有正文内容（用于缺少 reply.origSenderUid 时的保守判定）。 */
+function hasReplyPlaceholderSeparatorAndBody(
+  elems: readonly Record<string, unknown>[],
+  index: number,
+): boolean {
+  let next = index + 1;
+  while (next < elems.length && isElemMeta(elems[next])) next += 1;
+  const sep = elems[next]?.text as Record<string, unknown> | undefined;
+  if (!sep || atMarkerOf(sep.pbReserve) || sep.str !== ' ') return false;
+  let after = next + 1;
+  while (after < elems.length && isElemMeta(elems[after])) after += 1;
+  return after < elems.length;
+}
+
 /** 批量提升 ELEM：处理老新双带图片/视频去重、紧邻重复 @ 去重与特殊消息兼容文案隐藏。 */
 function liftElemList(
   elems: Record<string, unknown>[],
   dress: DecodedDress | null,
+  allowReplyPlaceholder = true,
 ): Record<string, unknown>[] {
   const modernPicMd5s = new Set<string>();
   const modernPicIndices = new Set<number>();
@@ -857,7 +884,7 @@ function liftElemList(
     const text = elems[i]?.text as Record<string, unknown> | undefined;
     if (text) {
       const marker = atMarkerOf(text.pbReserve);
-      if (marker && 'uin' in marker) atUidsWithUin.add(marker.uid);
+      if (marker?.uin !== undefined) atUidsWithUin.add(marker.uid);
     }
     const common = elems[i]?.commonElem as
       | { serviceType?: number; businessType?: number; pbElem?: Uint8Array }
@@ -889,13 +916,43 @@ function liftElemList(
   }
 
   const lifted: Record<string, unknown>[] = [];
+  // 单次状态机：仅对紧跟 reply 后的第一个非装扮 elem 做结构化占位 @ 判定，避免连续吞掉后续无 fromUin 的真实 @。
+  let expectReplyPlaceholder = false;
+  let replyOrigSenderUid = '';
+  let dropReplyMentionSpace = false;
   for (let i = 0; i < elems.length; i++) {
     const elem = elems[i]!;
+    if (isElemMeta(elem)) {
+      liftElem(elem, dress);
+      continue;
+    }
     const text = elem.text as Record<string, unknown> | undefined;
+    const marker = text ? atMarkerOf(text.pbReserve) : undefined;
+    if (dropReplyMentionSpace) {
+      dropReplyMentionSpace = false;
+      if (text && !marker && text.str === ' ') continue;
+    }
+    const checkReplyPlaceholder = expectReplyPlaceholder;
+    if (expectReplyPlaceholder) expectReplyPlaceholder = false;
     if (text) {
-      const marker = atMarkerOf(text.pbReserve);
       if (!marker && elems[i - 1]?.commonElem && isSuperFaceFallback(text, lifted.at(-1))) continue;
-      if (marker && !('uin' in marker) && atUidsWithUin.has(marker.uid)) continue;
+      if (marker && marker.uin === undefined) {
+        // 官方 QQ 群聊引用会在 replyElement 后紧跟一条 subType=2, fromUin=0 的结构化占位 @ + 单空格；
+        // 与 NTKernel 行为一致将其剥离，保留紧随其后的用户真实 @（含无 fromUin 的真实 @ 与 @全体成员）。
+        if (
+          allowReplyPlaceholder &&
+          checkReplyPlaceholder &&
+          marker.subType === 2 &&
+          marker.uid !== 'all' &&
+          (replyOrigSenderUid
+            ? replyOrigSenderUid === marker.uid
+            : atUidsWithUin.has(marker.uid) || hasReplyPlaceholderSeparatorAndBody(elems, i))
+        ) {
+          dropReplyMentionSpace = true;
+          continue;
+        }
+        if (atUidsWithUin.has(marker.uid)) continue;
+      }
     }
     const customFace = elem.customFace as Record<string, unknown> | undefined;
     if (customFace) {
@@ -914,7 +971,14 @@ function liftElemList(
       if (md5 ? modernVideoMd5s.has(md5) : modernVideoIndices.has(i + 1)) continue;
     }
     const item = liftElem(elem, dress);
-    if (item !== undefined) lifted.push(item);
+    if (item !== undefined) {
+      lifted.push(item);
+      if (allowReplyPlaceholder && item.kind === 'reply') {
+        expectReplyPlaceholder = true;
+        replyOrigSenderUid =
+          typeof item.origSenderUid === 'string' ? item.origSenderUid.trim() : '';
+      }
+    }
   }
   const kept = lifted.filter((el, i, arr) => !isTrailingFallback(el, arr[i - 1]));
   return stripMfaceFallbackText(kept) ?? kept;
@@ -1271,7 +1335,11 @@ export function decodeMessageBody(raw: RawMessageBody): DecodedMessage {
 
   // 装扮和元素无关：散落在 elems 里的装扮 elem 只用于聚合 dress，不进 elements。
   const dress: DecodedDress = { bubble: 0, font: 0, widget: 0 };
-  const elements = liftElemList(elems, dress);
+  const isExplicitNonGroup =
+    !grp.groupUin &&
+    (Boolean(sender.toUid || sender.toUin) ||
+      (head.msgType !== undefined && head.msgType !== 0 && head.msgType !== 82));
+  const elements = liftElemList(elems, dress, !isExplicitNonGroup);
 
   // 私聊文件不在 richText.elems 里：老 wire 走 MsgBody.msgContent 的 notOnlineFile
   //（部分消息也会放在 richText.notOnlineFile，两种都收）。

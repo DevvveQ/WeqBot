@@ -8,7 +8,7 @@ import {
 } from '../src/highway/ntv2-schemas';
 import { decodePttWaveform, buildPttWaveform } from '../src/highway/ptt-waveform';
 import { decodeMessage, type RawMessageBody } from '../src/msg/decode';
-import { MSG_CONTENT, PUSH_MSG_BODY } from '../src/msg/schemas';
+import { MSG_CONTENT, PUSH_MSG_BODY, TEXT_PB_RESERVE } from '../src/msg/schemas';
 import { buildSendRequest, buildSendRequestWithMedia } from '../src/msg/send';
 import { buildSendElemsWithMedia } from '../src/msg/send-elements';
 import { QFACE_EXTRA, ROUTING_HEAD, SEND_MESSAGE_REQUEST } from '../src/msg/send-schemas';
@@ -20,6 +20,7 @@ type DecodedOutgoingBody = {
       Record<string, unknown> & {
         commonElem?: { serviceType?: number; businessType?: number; pbElem?: Uint8Array };
         replyElement?: { origMsgSeq?: number[]; origElementsRaw?: Uint8Array[] };
+        text?: { str?: string; pbReserve?: Uint8Array };
       }
     >;
   };
@@ -485,6 +486,107 @@ test('引用元素支持单独裸发送并过滤无法编码的空原消息预�
   assert.ok(elems[1]?.bubble);
   assert.equal(elems[2]?.replyElement?.origMsgSeq?.[0], 4786);
   assert.equal(elems[2]?.replyElement?.origElementsRaw?.length, 1);
+});
+
+test('群聊引用含 @ 时前置结构化占位 @ 与空格，回读精准还原且不影响纯引用和私聊', async () => {
+  const { bytes } = buildSendRequest({
+    groupId: 123456,
+    elements: [
+      {
+        kind: 'reply',
+        origMsgSeq: 5057,
+        origSenderUin: 4017513584,
+        origSenderUid: 'u_orig',
+        origSenderName: '章鱼企鹅',
+        origMsgTime: 1798892041,
+      },
+      { kind: 'at', atTargetUin: 4017513584, atTargetUid: 'u_orig', textContent: '@章鱼企鹅' },
+      { kind: 'text', textContent: ' 正文' },
+    ],
+    clientSequence: 12,
+    random: 13,
+    msgFlag: 123,
+  });
+  const body = decode(SEND_MESSAGE_REQUEST, bytes).messageBody as DecodedOutgoingBody;
+  const elems = body?.richText?.elems ?? [];
+  assert.equal(elems.length, 7);
+  assert.equal(elems[2]?.replyElement?.origMsgSeq?.[0], 5057);
+  assert.equal(elems[3]?.text?.str, '@章鱼企鹅');
+  assert.deepEqual(decode(TEXT_PB_RESERVE, elems[3]!.text!.pbReserve!), {
+    subType: 2,
+    atTargetUid: 'u_orig',
+  });
+  assert.equal(elems[4]?.text?.str, ' ');
+  assert.equal(elems[4]?.text?.pbReserve, undefined);
+  assert.equal(elems[5]?.text?.str, '@章鱼企鹅');
+  assert.deepEqual(decode(TEXT_PB_RESERVE, elems[5]!.text!.pbReserve!), {
+    subType: 2,
+    fromUin: 4017513584,
+    atTargetUid: 'u_orig',
+  });
+  assert.equal(elems[6]?.text?.str, ' 正文');
+
+  const decoded = decodeMessage(encode(PUSH_MSG_BODY, { body: body as RawMessageBody['body'] }));
+  assert.deepEqual(decoded.elements, [
+    {
+      kind: 'reply',
+      origMsgSeq: 5057,
+      origClientSeq: 5057,
+      origSenderUin: 4017513584,
+      origSenderUid: 'u_orig',
+      origMsgTime: 1798892041,
+    },
+    { kind: 'at', textContent: '@章鱼企鹅', atTargetUid: 'u_orig' },
+    { kind: 'text', textContent: ' 正文' },
+  ]);
+
+  // 回复 A 并 @B（含附图走 buildSendRequestWithMedia）同样插入 A 的占位 @，回读保留 @B 与图。
+  const { nt } = makeFastUploadNtMock();
+  const withMedia = await buildSendRequestWithMedia({
+    groupId: 123456,
+    elements: [
+      {
+        kind: 'reply',
+        origMsgSeq: 5057,
+        origSenderUin: 4017513584,
+        origSenderUid: 'u_orig',
+        origSenderName: '原作者',
+      },
+      { kind: 'at', atTargetUin: 20002, atTargetUid: 'u_other', textContent: '@另一人' },
+      { kind: 'image', source: TINY_PNG },
+    ],
+    media: { nt, pid: 1, uin: 10001 },
+    clientSequence: 14,
+    random: 15,
+    msgFlag: 123,
+  });
+  const mediaBody = decode(SEND_MESSAGE_REQUEST, withMedia.bytes)
+    .messageBody as DecodedOutgoingBody;
+  const mediaElems = mediaBody?.richText?.elems ?? [];
+  assert.equal(mediaElems[3]?.text?.str, '@原作者');
+  assert.deepEqual(decode(TEXT_PB_RESERVE, mediaElems[3]!.text!.pbReserve!), {
+    subType: 2,
+    atTargetUid: 'u_orig',
+  });
+  assert.equal(mediaElems[4]?.text?.str, ' ');
+  assert.equal(mediaElems[5]?.text?.str, '@另一人');
+
+  // 群聊回复纯文本（无 @）与私聊回复不插入占位 @。
+  const plainReply = decode(
+    SEND_MESSAGE_REQUEST,
+    buildSendRequest({
+      groupId: 123456,
+      elements: [
+        { kind: 'reply', origMsgSeq: 5057, origSenderUin: 4017513584, origSenderUid: 'u_orig' },
+        { kind: 'text', textContent: '仅文本' },
+      ],
+      clientSequence: 16,
+      random: 17,
+      msgFlag: 123,
+    }).bytes,
+  ).messageBody as DecodedOutgoingBody;
+  assert.equal(plainReply.richText?.elems?.length, 4);
+  assert.equal(plainReply.richText?.elems?.[3]?.text?.str, '仅文本');
 });
 
 // 将本机生成的上传描述回显给发送器。只在进程中走编解码，不发送音视频文件。
